@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="de" data-own>
+<head>
+<meta charset="utf-8">
+<title>Dart-Zähler</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Dart-Zähler, der zuhört: Darts ansagen, Punkte und Finish werden vorgelesen.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#CE1126">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Darts">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"><h1>Dart-Zähler</h1></main>
+<div id="call" role="status" aria-live="polite"></div>
+<dialog id="menu"></dialog>
+<script type="module" src="app.js"></script>
+<script>navigator.serviceWorker?.register('sw.js').catch(() => {})</script>
+</body>
+</html>
