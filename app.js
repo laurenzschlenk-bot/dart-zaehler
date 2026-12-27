@@ -211,6 +211,7 @@ let own = null, part = null; const tail = () => own?.on ? 250 : ear.want ? 0 : 1
 if (document.documentElement.dataset.own !== undefined) import('./caller.js').then(({ createCaller }) => { caller = createCaller(import.meta.url); for (const e of ['pointerup', 'click', 'keydown']) addEventListener(e, () => caller.unlock(), { capture: true, passive: true }); }).catch(() => {});
 if (document.documentElement.dataset.own !== undefined) import('./ohr.js').then(({ createEar }) => {
   own = createEar({
+    free() { try { speechSynthesis?.cancel(); } catch { /* egal */ } caller?.free(); },
     state(st, info) { listening = own.on; note = { laden: `Sprachmodell wird geladen, nur beim ersten Mal: ${info ?? 0} %`, startet: 'Gleich geht es los …', wartet: 'Ich warte auf das Mikrofon. Erscheint eine Frage, tipp auf „Erlauben“. Sonst tipp zweimal auf den Mikrofon-Knopf.', stockt: 'Mikrofon war kurz weg, ich hole es zurück …', verboten: 'Mikrofon nicht erlaubt. In Safari: links in der Adressleiste, Website-Einstellungen, Mikrofon erlauben.', fehler: info + '.' }[st] || ''; const m = $('mic'); bar(); if (m && st === 'laden') m.lastElementChild.textContent = info + ' %'; if (st === 'hört') show('Sag jeden Dart, z. B. Doppel 8'); },
     level(x) { $('mic')?.style.setProperty('--lvl', x.toFixed(2)); },
     partial(t) { clearTimeout(soon); live(t); },

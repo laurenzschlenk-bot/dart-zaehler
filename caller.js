@@ -12,10 +12,12 @@ export function createCaller(base) {
     get ready() { return !!idx; }, stop,
     /** Aus einem Tipp heraus aufrufen, sonst bleibt Safari stumm */
     unlock() { try { ctx ||= new (globalThis.AudioContext || globalThis.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(() => {}); } catch { /* dann spricht das Handy */ } },
-    has: keys => !!(idx && ctx && keys?.length && keys.every(k => idx[k])),
+    /** Ton-Gerät abgeben, damit das Mikrofon aufgehen kann */
+    free() { stop(); clips.clear(); try { ctx?.close().catch(() => {}); } catch { /* schon zu */ } ctx = null; },
+    has: keys => !!(idx && keys?.length && keys.every(k => idx[k])),
     /** -> Dauer in Sekunden, sobald es läuft. Wirft, wenn kein Ton möglich ist. */
     async play(keys) {
-      stop(); const me = run;
+      stop(); this.unlock(); const me = run;
       if (ctx.state !== 'running') { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 400))]); if (ctx.state !== 'running') throw Error('stumm'); }
       const bufs = await Promise.all(keys.map(clip)); if (me !== run) return 0;
       const t0 = ctx.currentTime + .03; let at = t0;

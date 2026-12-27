@@ -23,7 +23,7 @@ const forget = () => Promise.all([globalThis.caches?.delete('dart-modell').catch
 
 /** on: { state(name, percent), text(list), partial(text), level(0..1) }. state: laden, startet, wartet, hört, stockt, aus, verboten, fehler */
 export function createEar(on) {
-  let rate = 48000, want = false, state = 'aus', ctx = null, media = null, node = null, src = null, rec = null, model = null, muted = false, last = 0, tried = 0, sent = 0, meter = null, gate = null, back = 0, dog = 0, lock = null, building = null, again = 0, turn = 0, alive = 0, run = 0;
+  let rate = 48000, want = false, state = 'aus', ctx = null, media = null, node = null, src = null, rec = null, model = null, muted = false, last = 0, tried = 0, sent = 0, meter = null, gate = null, back = 0, dog = 0, lock = null, building = null, again = 0, turn = 0, alive = 0, run = 0, plain = false, step = '';
   const set = (s, p) => { state = s; on.state(s, p); };
   const load = () => model ||= (async () => {
     await fetchModel(p => want && set('laden', p)); if (want) set('startet');
@@ -35,7 +35,7 @@ export function createEar(on) {
 
   // Safari lässt die Anfrage manchmal unbeantwortet. Ist das Mikrofon schon erlaubt, noch einmal fragen, sonst um Erlaubnis bitten.
   function askMic(mine) {
-    const ask = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+    const ask = () => navigator.mediaDevices.getUserMedia({ audio: plain || { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
     return new Promise((ok, no) => {
       let open = true; const done = f => v => { if (open) { open = false; clearTimeout(t); f(v); } else v?.getTracks?.().forEach(x => x.stop()); };
       ask().then(done(ok), done(no));
@@ -46,13 +46,14 @@ export function createEar(on) {
     });
   }
   async function openMic() {
-    media?.getTracks().forEach(t => t.stop()); const mine = ++turn, m = await askMic(mine);
+    media?.getTracks().forEach(t => t.stop()); const mine = ++turn; step = 'Mikrofon'; const m = await askMic(mine);
     if (!want || mine !== turn) { m.getTracks().forEach(t => t.stop()); return; } media = m; media.getTracks()[0].onended = () => { last = Math.min(last, Date.now() - 2500); };
-    if (!ctx || ctx.state === 'closed') { ctx = new (globalThis.AudioContext || globalThis.webkitAudioContext)(); node = null; }
+    step = 'Ton'; if (!ctx || ctx.state === 'closed') { ctx = new (globalThis.AudioContext || globalThis.webkitAudioContext)(); node = null; }
     if (!node) {
-      await ctx.audioWorklet.addModule(url('pcm.js')); node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 1 });
-      const mute = ctx.createGain(); mute.gain.value = 0; node.connect(mute).connect(ctx.destination);
-      node.port.onmessage = e => chunk(e.data);
+      const c = ctx; let n;
+      try { await within(c.audioWorklet.addModule(url('pcm.js')), 6000, 'Worklet'); n = new AudioWorkletNode(c, 'pcm', { numberOfOutputs: 1 }); n.port.onmessage = e => chunk(e.data); }
+      catch { n = c.createScriptProcessor(4096, 1, 1); n.onaudioprocess = e => chunk(e.inputBuffer.getChannelData(0).slice()); }   // älterer Weg, falls der neue nicht geht
+      if (c !== ctx) return; node = n; const mute = ctx.createGain(); mute.gain.value = 0; node.connect(mute).connect(ctx.destination);
     }
     if (mine !== turn) return;
     src?.disconnect(); src = ctx.createMediaStreamSource(media); src.connect(node); ctx.resume().catch(() => {});
@@ -97,8 +98,20 @@ export function createEar(on) {
       const me = ++run, old = () => !want || me !== run; want = true; tried = 0; set('startet');
       try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* nur Safari */ }
       ctx ||= new (globalThis.AudioContext || globalThis.webkitAudioContext)(); ctx.resume().catch(() => {}); screen();
-      try { await openMic().catch(e => { if (old() || /NotAllowed|NotFound/.test(e.name)) throw e; discard(); return openMic(); }); if (old()) return; }   // nach Anruf oder Bluetooth-Wechsel mit frischem Ton-Gerät
-      catch (e) { if (old()) return; want = false; drop(); discard(); return set(e.name === 'NotAllowedError' ? 'verboten' : 'fehler', e.name === 'NotFoundError' ? 'Kein Mikrofon gefunden' : `Mikrofon ließ sich nicht öffnen (${e.name}). Tipp noch einmal, sonst die Seite neu laden`); }
+      if (!navigator.mediaDevices?.getUserMedia) { want = false; return set('fehler', 'Dieser Browser gibt das Mikrofon nicht frei. Öffne die Seite direkt in Safari oder Chrome, nicht in einer anderen App'); }
+      // Ablehnung heißt oft nur, dass etwas anderes den Ton noch festhält: alles loslassen und einfacher fragen
+      for (let n = 0; ; n++) {
+        try { await openMic(); if (old()) return; break; } catch (e) {
+          if (old()) return; const no = e.name === 'NotAllowedError', none = e.name === 'NotFoundError';
+          if (n < 3 && !no) {
+            drop(); discard(); on.free?.(); plain = n > 0;
+            try { if (navigator.audioSession) navigator.audioSession.type = n === 1 ? 'auto' : 'play-and-record'; } catch { /* nur Safari */ }
+            await new Promise(ok => setTimeout(ok, [150, 500, 1200][n])); if (old()) return; continue;
+          }
+          want = false; drop(); discard(); if (no) return set('verboten');
+          return set('fehler', none ? 'Kein Mikrofon gefunden' : `Mikrofon lässt sich nicht öffnen. Schließ andere Apps und Tabs, die es benutzen (Anruf, Sprachnachricht, zweiter Dart-Tab), und tipp noch einmal. Grund: ${step}, ${e.name}, ${String(e.message).slice(0, 80)}`);
+        }
+      }
       try { await ready(); } catch (e) { return old() ? undefined : broken(e); }
       if (!old() && media && rec) { last = Date.now(); set('hört'); clearInterval(dog); dog = setInterval(watch, 500); }
     },
