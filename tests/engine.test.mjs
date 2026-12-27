@@ -1,7 +1,7 @@
 // Spielregeln: node --test tests/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { replay, checkout, parse, label, average, CRICKET } from '../engine.js';
+import { replay, change, checkout, parse, label, average, CRICKET } from '../engine.js';
 
 const cfg = (o = {}) => ({ game: 'x01', start: 501, out: 'double', in: 'single', legs: 1, sets: 1, players: ['A', 'B'], ...o });
 const solo = (start, o = {}) => cfg({ start, players: ['A'], ...o });
@@ -91,4 +91,15 @@ test('Checkout-Vorschläge gehen auf und enden erlaubt', () => {
   for (const no of [169, 168, 166, 165, 163, 162, 159]) assert.equal(checkout(no, 3, 'double'), null);
   for (let left = 2; left <= 158; left++) assert.ok(checkout(left, 3, 'double'), String(left));
   assert.deepEqual(checkout(170, 3, 'double'), ['T20', 'T20', 'D25']);
+});
+
+test('Dart korrigieren: übrige Darts zählen nie für den Nächsten', () => {
+  const c = cfg({ start: 40, legs: 2 });
+  assert.deepEqual(change(c, ['S10', 'S10'], 0, 'T20'), ['T20']);   // überworfen
+  const s = replay(c, change(c, ['S10', 'S10'], 0, 'T20')); assert.equal(s.turn, 1); assert.equal(s.P[1].left, 40);
+  assert.deepEqual(change(c, ['S10', 'S10'], 0, 'D20'), ['D20']);   // Leg gewonnen
+  assert.deepEqual(change(cfg({ start: 40, legs: 1 }), ['S10', 'S10'], 0, 'D20'), ['D20']);   // Spiel gewonnen
+  assert.deepEqual(change(c, ['S10', 'S10'], 0, 'S5'), ['S5', 'S10']);
+  assert.deepEqual(change(c, ['S10', 'S10'], 1, 'S5'), ['S10', 'S5']);
+  assert.deepEqual(change(c, ['S1', 'S1', 'S1', 'S10', 'S10'], 3, 'T20'), ['S1', 'S1', 'S1', 'T20']);
 });

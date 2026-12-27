@@ -48,6 +48,11 @@ export function replay(cfg, log) {
   }
   return s;
 }
+/** Ersetzt Dart i. Endet die Aufnahme jetzt schon mit ihm (überworfen oder Leg gewonnen), fallen die Darts danach weg; sonst zählten sie für den Nächsten. */
+export function change(cfg, log, i, d) {
+  const before = replay(cfg, log.slice(0, i)).visits, head = [...log.slice(0, i), d], late = i + 1 < log.length && replay(cfg, log.slice(0, i + 1)).visits === before;
+  return late && replay(cfg, head).visits !== before ? head : [...head, ...log.slice(i + 1)];
+}
 const oneDart = left => left === 50 || left <= 40 && left > 1 && left % 2 === 0;
 export const average = p => p.darts ? p.points / p.darts * 3 : 0;
 export const mpr = p => p.darts ? p.hits / p.darts * 3 : 0;

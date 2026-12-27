@@ -33,6 +33,16 @@ const server = http.createServer((q, r) => {
     await page.getByRole('button', { name: 'Menü' }).click(); await page.locator('#menu [data-do=home]').click();
     await page.getByRole('button', { name: 'Statistik und letzte Spiele' }).click(); await page.getByRole('heading', { name: 'Statistik', exact: true }).waitFor(); await fits('Statistik');
     await page.waitForTimeout(1200);   // Der Caller lädt etwas verzögert
+    // Ohne ohr.js nie die Erkennung des Browsers nehmen: die kann Ton an einen Server schicken
+    const mute = await context.newPage(); mute.setDefaultTimeout(8000);
+    await mute.addInitScript(() => { globalThis.srStarts = 0; class SR { start() { globalThis.srStarts++; } abort() {} } globalThis.SpeechRecognition = globalThis.webkitSpeechRecognition = SR; });
+    let free; const held = new Promise(ok => { free = ok; });
+    await mute.route('**/ohr.js', async r => { await held; await r.abort(); });
+    await mute.goto(origin + '/', { waitUntil: 'commit' }); await mute.getByRole('button', { name: 'Spiel starten' }).click();
+    await mute.locator('#mic').click(); await mute.getByText('wird noch geladen').waitFor();
+    free(); await mute.getByText('läuft in diesem Browser nicht').waitFor();
+    await mute.locator('#mic').click(); await mute.locator('#say').waitFor();
+    assert.equal(await mute.evaluate(() => globalThis.srStarts), 0, 'Browser-Erkennung wurde gestartet');
     assert.deepEqual(errors, [], 'Fehler auf der Seite'); assert.deepEqual(missing, [], 'Dateien fehlen');
     console.log('Rauchtest bestanden');
   } finally { await browser?.close(); server.close(); server.closeAllConnections(); }

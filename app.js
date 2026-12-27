@@ -1,4 +1,4 @@
-import { RING, CRICKET, parse, label, replay, average, mpr, checkout } from './engine.js';
+import { RING, CRICKET, parse, label, replay, change, average, mpr, checkout } from './engine.js';
 import { key, clean, pid, played, people, pack, unpack } from './stats.js';
 import { group, secret } from './gruppe.js';
 import { understand, spoken, route, stream } from './voice.js';
@@ -160,7 +160,7 @@ function paint() {
 function add(d, at, quiet) {
   if (!game || view !== 'play') return; if (!quiet) batch = 0;
   const old = replay(game.cfg, game.log);
-  if (pick !== null) { game.log[pick] = d; spots[pick] = at; pick = null; } else { spots[game.log.length] = at; game.log.push(d); }
+  if (pick !== null) { game.log = change(game.cfg, game.log, pick, d); spots[pick] = at; spots.length = game.log.length; pick = null; } else { spots[game.log.length] = at; game.log.push(d); }
   const s = replay(game.cfg, game.log); keep();
   if (s.winner !== null) { const id = 'g' + game.at.toString(36) + Math.random().toString(36).slice(2, 6); game.end = Date.now(); done = { ...game, id }; store(id, { cfg: game.cfg, log: game.log, at: game.at, end: game.end }); game = null; keep(); go('end'); return void speak(`Spiel für ${s.P[s.winner].name}! Glückwunsch.`, ['win']); }
   paint(); const turn = s.visits !== old.visits; if (turn) announce(s.visit); if (!quiet) tell(turn ? s.visit : null);
@@ -207,7 +207,8 @@ function speak(t, keys) {
 
 /* ---------- Zuhören ---------- */
 // Auf der eigenen Webseite: eigenes Ohr, Mikrofon bleibt offen, Erkennung auf dem Gerät (ohr.js)
-let own = null, part = null; const tail = () => own?.on ? 250 : ear.want ? 0 : 1200;
+const OWN = document.documentElement.dataset.own !== undefined;
+let own = null, lost = false, part = null; const tail = () => own?.on ? 250 : ear.want ? 0 : 1200;
 if (document.documentElement.dataset.own !== undefined) import('./caller.js').then(({ createCaller }) => { caller = createCaller(import.meta.url); for (const e of ['pointerup', 'click', 'keydown']) addEventListener(e, () => caller.unlock(), { capture: true, passive: true }); }).catch(() => {});
 if (document.documentElement.dataset.own !== undefined) import('./ohr.js').then(({ createEar }) => {
   own = createEar({
@@ -217,8 +218,8 @@ if (document.documentElement.dataset.own !== undefined) import('./ohr.js').then(
     partial(t) { clearTimeout(soon); live(t); },
     // „Doppel“ … Pause … „8“ gehört zusammen
     text(w) { if (part && Date.now() - part.at < 4000) w = [...part.w, ...w]; part = null; if (understand(w).open && understand(w).ok) { part = { w, at: Date.now() }; return; } if (speak.id && speak.id.at < Date.now() - 900) return; obey(w); }
-  }); const m = $('mic'); if (m) bar();
-}).catch(() => { note = 'Die Spracherkennung läuft in diesem Browser nicht.'; });
+  }); note = ''; bar();
+}).catch(() => { lost = true; note = 'Die Spracherkennung läuft in diesem Browser nicht.'; bar(); });
 
 // Drei Wege: Diktat von Claude (Chrome, Edge), Erkennung des Browsers (Safari), sonst ein Feld für die Tastatur.
 const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>';
@@ -284,6 +285,8 @@ function mic() {
   voice = true; mem.set('voice', true); note = '';
   if (dict) { dict.start({ language: 'de' }).catch(e => { if (e?.code === 'not_granted' || e?.code === 'unavailable') { dict = null; note = 'Das Mikrofon ist hier nicht erlaubt. Tipp noch einmal für die Eingabe über die Tastatur.'; } else if (!['stopped', 'dismissed'].includes(e?.code)) note = 'Das Mikrofon ließ sich gerade nicht starten. Versuch es gleich noch einmal.'; bar(); }); return; }
   if (own) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* egal */ } own.start(); return; }
+  // Eigene Seite: nie auf die Erkennung des Browsers ausweichen, die kann Ton an einen Server schicken
+  if (OWN) { if (lost) return type(); note = 'Die Spracherkennung wird noch geladen. Tipp gleich noch einmal.'; return bar(); }
   if (SR) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* egal */ } ear.want = listening = true; ear.worked = false; ear.quick = 0; mem.set('micask', Date.now()); ear.open(); return bar(); }
   type();
 }
@@ -411,7 +414,7 @@ const acts = {
     for (const { id, ...g } of all) pend[id] = { ...g, cfg: swap(g.cfg) }; if (k !== who) for (const { id, ...g } of games().filter(g => g.cfg.players.some(p => key(p) === k && p !== n))) pend[id] = { ...g, cfg: { ...g.cfg, players: g.cfg.players.map(p => key(p) === k ? n : p) } };
     if (crew().some(p => key(p) === who)) { if (k !== who) enlist(who, false); enlist(n); }
     full = !mem.set('pend', pend); flush(); cfg = swap(cfg); if (game) game.cfg = swap(game.cfg); keep(); who = k; sure = null; msg = 'Geändert.'; draw();
-  }, home: () => go('start'), menu: () => { sure = null; menu(); }, close: () => $('menu').close(), undo() { batch = 0; undo(); }, mic, say: said, copylog() { navigator.clipboard.writeText(logbook.join('\n')).then(() => { $('menu').querySelector('[data-do=copylog]').textContent = 'Kopiert'; }, () => {}); }, copy() { navigator.clipboard.writeText('https://claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE').then(() => show('Link kopiert. In Safari einfügen.'), () => show('claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE')); },
+  }, home: () => go('start'), menu: () => { sure = null; menu(); }, close: () => $('menu').close(), undo() { batch = 0; undo(); }, mic, say: said, copylog() { navigator.clipboard.writeText(logbook.join('\n')).then(() => { $('menu').querySelector('[data-do=copylog]').textContent = 'Kopiert'; }, () => {}); }, copy() { navigator.clipboard.writeText(OWN ? location.origin + location.pathname : 'https://claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE').then(() => show('Link kopiert. In Safari einfügen.'), () => show(OWN ? location.host + location.pathname : 'claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE')); },
   mode() { mode = mode === 'board' ? 'keys' : 'board'; mem.set('mode', mode); input(); paint(); },
   voice() { voice = !voice; mem.set('voice', voice); menu(); if (voice) speak('Ansage an', ['on']); else { caller?.stop(); globalThis.speechSynthesis?.cancel(); tts?.stop().catch(() => {}); } },
   quit() { if (sure !== 'quit') { sure = 'quit'; return menu(); } game = null; keep(); go('start'); },

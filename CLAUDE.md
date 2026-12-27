@@ -16,7 +16,7 @@ Statische Seite ohne Build und ohne Paketliste, gedacht für GitHub Pages (Branc
 - Fremd, nicht bearbeiten: `vendor/` (Vosk), `model/de.tar.gz`, `fonts/`.
 
 ## Spracherkennung
-`ohr.js` erkennt auf dem Gerät (Vosk, WebAssembly), das Modell wird beim ersten Mal geladen und gespeichert. Achtung: Ist `ohr.js` nicht geladen, weicht `mic()` in `app.js` auf die Erkennung des Browsers aus. Die arbeitet je nach Browser nicht auf dem Gerät.
+`ohr.js` erkennt auf dem Gerät (Vosk, WebAssembly), das Modell wird beim ersten Mal geladen und gespeichert. Lädt `ohr.js` nicht, bleibt auf der eigenen Seite (`data-own`) nur das Textfeld. `mic()` darf dort nie auf die Erkennung des Browsers ausweichen, denn die kann Ton an einen Server schicken.
 
 ## Lokal starten und testen
 ```
