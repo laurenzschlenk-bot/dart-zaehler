@@ -115,7 +115,7 @@ function add(d, at, quiet) {
   const old = replay(game.cfg, game.log);
   if (pick !== null) { game.log[pick] = d; spots[pick] = at; pick = null; } else { spots[game.log.length] = at; game.log.push(d); }
   const s = replay(game.cfg, game.log); keep();
-  if (s.winner !== null) { const id = 'g' + game.at.toString(36) + Math.random().toString(36).slice(2, 6); game.end = Date.now(); done = { ...game, id }; store(id, { cfg: game.cfg, log: game.log, at: game.at, end: game.end }); game = null; keep(); go('end'); return void speak(`Spiel für ${s.P[s.winner].name}! Glückwunsch.`); }
+  if (s.winner !== null) { const id = 'g' + game.at.toString(36) + Math.random().toString(36).slice(2, 6); game.end = Date.now(); done = { ...game, id }; store(id, { cfg: game.cfg, log: game.log, at: game.at, end: game.end }); game = null; keep(); go('end'); return void speak(`Spiel für ${s.P[s.winner].name}! Glückwunsch.`, ['win']); }
   paint(); const turn = s.visits !== old.visits; if (turn) announce(s.visit); if (!quiet) tell(turn ? s.visit : null);
   return turn;
 }
@@ -126,33 +126,42 @@ function announce(v) {
 }
 /* Ansage: Ergebnis der Aufnahme, dann der Finish-Weg für den, der jetzt wirft */
 function tell(v, always) {
-  const c = game.cfg, s = replay(c, game.log), p = s.P[s.turn], x = c.game === 'x01', out = [];
+  const c = game.cfg, s = replay(c, game.log), p = s.P[s.turn], x = c.game === 'x01', out = [], say = [];
+  const num = (n, k) => n <= 180 ? [k + n] : [...(k === 'y' ? ['yr'] : []), ...(n % 100 ? ['h' + (n / 100 | 0), 's' + n % 100] : ['H' + n / 100])];   // Aufnahmen für den Caller
   if (v) out.push(v.won ? `${v.set ? 'Satz' : 'Leg'} für ${c.players[v.p]}` : v.bust ? 'Überworfen' : x || v.sum ? String(v.sum) : 'Keine Punkte');
+  if (v) say.push(v.won ? v.set ? 'set' : 'leg' : v.bust ? 'bust' : 's' + (v.sum || 0));
   const way = x && p.open ? checkout(p.left, 3 - s.cur.length, c.out) : null;
   if (way) out.push(`${v || always ? p.name + ', ' : ''}Rest ${p.left}: ${route(way)}`); else if (always) out.push(x ? `${p.name}, Rest ${p.left}` : `${p.name}, ${p.score} Punkte`);
-  if (out.length) speak(out.join('. ') + '.');
+  if (way) { if (v || always) say.push('y' + p.left); say.push('w' + way.join('-')); } else if (always) say.push(...(x ? num(p.left, 'y') : [...num(p.score, 's'), 'pts']));
+  if (out.length) speak(out.join('. ') + '.', say);
 }
 let tts = null, hushed = 0;   // hushed: bis dahin nicht zuhören, sonst hört die App sich selbst
-function speak(t) {
-  if (!voice) return; const synth = globalThis.speechSynthesis; clearInterval(speak.t); clearTimeout(soon);
+let caller = null;   // nur auf der eigenen Webseite: aufgenommene Stimme (caller.js)
+function speak(t, keys) {
+  if (!voice) return; const synth = globalThis.speechSynthesis; clearInterval(speak.t); clearTimeout(soon); caller?.stop();
   const other = () => { if (tts && !listening) tts.speak(t, { language: 'de' }).catch(() => {}); };
-  if (!synth) return other();
+  const rec = caller?.has(keys); if (!synth && !rec) return other();
   const mine = speak.id = { at: Date.now() }, end = ms => { if (speak.id !== mine) return; clearInterval(speak.t); speak.id = speak.u = null; hushed = Date.now() + ms; if (ear.want) { flow.reset(); setTimeout(ear.open, 120); } setTimeout(() => { if (!speak.id) own?.mute(false); }, ms); mood(); };
   hushed = Infinity; own?.mute(true); mood();
   ear.close().then(() => {
     if (speak.id !== mine) return;
+    if (rec) { synth?.cancel(); caller.play(keys).then(s => { if (speak.id === mine) speak.t = setInterval(() => end(tail()), s * 1000); }).catch(() => { if (speak.id === mine) phone(); }); } else phone();
+  });
+  function phone() {
+    if (!synth) { end(0); return other(); }
     try {
       synth.cancel(); const u = speak.u = new SpeechSynthesisUtterance(t), v = synth.getVoices().find(x => /^de/i.test(x.lang)); if (v) u.voice = v; u.lang = 'de-DE'; u.rate = 1.12;
       const t0 = Date.now(); let on = 0; u.onstart = () => { on ||= Date.now(); }; u.onend = u.onerror = () => end(tail()); synth.speak(u);
       // Safari meldet das Ende nicht immer: selbst nachsehen
       speak.t = setInterval(() => { const d = Date.now() - t0; if (synth.speaking) on ||= Date.now(); if (on && !synth.speaking && Date.now() - on > 250) end(tail()); else if (!on && d > 2500) { synth.cancel(); end(0); other(); } else if (d > 3000 + t.length * 110) { synth.cancel(); end(0); } }, 120);
     } catch { end(0); other(); }
-  });
+  }
 }
 
 /* ---------- Zuhören ---------- */
 // Auf der eigenen Webseite: eigenes Ohr, Mikrofon bleibt offen, Erkennung auf dem Gerät (ohr.js)
 let own = null, part = null; const tail = () => own?.on ? 250 : ear.want ? 0 : 1200;
+if (document.documentElement.dataset.own !== undefined) import('./caller.js').then(({ createCaller }) => { caller = createCaller(import.meta.url); for (const e of ['pointerup', 'click', 'keydown']) addEventListener(e, () => caller.unlock(), { capture: true, passive: true }); }).catch(() => {});
 if (document.documentElement.dataset.own !== undefined) import('./ohr.js').then(({ createEar }) => {
   own = createEar({
     state(st, info) { listening = own.on; note = { laden: `Sprachmodell wird geladen, nur beim ersten Mal: ${info ?? 0} %`, startet: 'Gleich geht es los …', stockt: 'Mikrofon war kurz weg, ich hole es zurück …', verboten: 'Mikrofon nicht erlaubt. In Safari: links in der Adressleiste, Website-Einstellungen, Mikrofon erlauben.', fehler: info + '.' }[st] || ''; const m = $('mic'); bar(); if (m && st === 'laden') m.lastElementChild.textContent = info + ' %'; if (st === 'hört') show('Sag jeden Dart, z. B. Doppel 8'); },
@@ -241,7 +250,7 @@ function bar() {
 function said() { const f = $('say'); if (!f) return; field.feed(f.value); field.flush(); f.value = ''; field.reset(); }
 /** Führt einen gesprochenen Satz aus. Fremde Wörter machen den ganzen Satz ungültig, damit Gespräche nichts eintragen. */
 function obey(w) {
-  const text = w.join(' '), u = understand(w), no = (t, loud) => { logbook[0] += ' → ' + t; show(`${t}: „${text}“`); if (loud) speak(t); return false; };
+  const text = w.join(' '), u = understand(w), no = (t, loud) => { logbook[0] += ' → ' + t; show(`${t}: „${text}“`); if (loud) speak(t, ['many']); return false; };
   logbook.unshift(text); logbook.length = Math.min(logbook.length, 30);
   if (view === 'end') { if (u.again && u.ok) acts.again(); return; } if (view !== 'play' || !game) return;
   if (!u.ok || u.open) return no('Nicht verstanden', false);
@@ -249,7 +258,7 @@ function obey(w) {
   const s = replay(game.cfg, game.log), free = 3 - s.cur.length, id = game.at;
   if (u.darts.length > free) return no(`Zu viele Darts, ${free === 1 ? 'nur noch einer' : `nur noch ${free}`} frei`, true), true;
   if (u.fill) while (u.darts.length < free) u.darts.push('0');
-  if (!u.darts.length) { if (u.undo) { show('Zurückgenommen'); speak('Zurückgenommen'); } else if (u.ask) tell(null, true); return; }
+  if (!u.darts.length) { if (u.undo) { show('Zurückgenommen'); speak('Zurückgenommen', ['undo']); } else if (u.ask) tell(null, true); return; }
   pick = null; let turn = false, n = 0;
   for (const d of u.darts) { turn = add(d, undefined, true); n++; if (!game || game.at !== id) return; if (turn) break; }
   batch = n; logbook[0] += ' → ' + u.darts.slice(0, n).map(label).join(' '); show('Eingetragen: ' + u.darts.slice(0, n).map(spoken).join(', '));
@@ -293,7 +302,7 @@ function go(v) { view = v; sure = null; if ($('menu').open) $('menu').close(); $
 const acts = {
   resume: () => go('play'), stats: () => go('stats'), home: () => go('start'), menu: () => { sure = null; menu(); }, close: () => $('menu').close(), undo() { batch = 0; undo(); }, mic, say: said, copylog() { navigator.clipboard.writeText(logbook.join('\n')).then(() => { $('menu').querySelector('[data-do=copylog]').textContent = 'Kopiert'; }, () => {}); }, copy() { navigator.clipboard.writeText('https://claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE').then(() => show('Link kopiert. In Safari einfügen.'), () => show('claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE')); },
   mode() { mode = mode === 'board' ? 'keys' : 'board'; mem.set('mode', mode); input(); paint(); },
-  voice() { voice = !voice; mem.set('voice', voice); menu(); if (voice) speak('Ansage an'); else { globalThis.speechSynthesis?.cancel(); tts?.stop().catch(() => {}); } },
+  voice() { voice = !voice; mem.set('voice', voice); menu(); if (voice) speak('Ansage an', ['on']); else { caller?.stop(); globalThis.speechSynthesis?.cancel(); tts?.stop().catch(() => {}); } },
   quit() { if (sure !== 'quit') { sure = 'quit'; return menu(); } game = null; keep(); go('start'); },
   again() { const p = done.cfg.players; begin({ ...done.cfg, players: [...p.slice(1), p[0]] }); },
   unend() { store(done.id, null); game = { cfg: done.cfg, log: done.log.slice(0, -1), at: done.at }; spots = []; keep(); go('play'); }

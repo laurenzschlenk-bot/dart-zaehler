@@ -9,3 +9,4 @@ Dart-Zähler, der zuhört. Darts ansagen („Triple 20“, „Doppel 8“, „da
 ## Verwendete Teile
 - [Vosk](https://alphacephei.com/vosk/) mit dem Modell `vosk-model-small-de-0.15` und [@lichess-org/vosk-browser](https://github.com/lichess-org/vosk-browser), Apache-2.0 (`vendor/LICENSE-Apache-2.0.txt`)
 - Schriften Barlow und Barlow Condensed, SIL Open Font License (`fonts/OFL.txt`)
+- Ansagen (`caller.bin`, `caller.json`): vorab erzeugt mit [Kokoro-82M](https://github.com/hexgrad/kokoro), Stimme `bm_lewis`, Apache-2.0
