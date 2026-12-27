@@ -5,6 +5,9 @@ import { replay } from './engine.js';
 export const key = n => String(n).normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de');
 export const clean = n => String(n).normalize('NFC').trim().replace(/\s+/g, ' ').slice(0, 18);
 
+/** Fester Schlüssel je Person, damit zwei Geräte denselben Spieler nicht doppelt anlegen */
+export const pid = n => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of key(n)) { const x = c.codePointAt(0); a = Math.imul(a ^ x, 2654435761); b = Math.imul(b ^ x, 1597334677); } return 'p-' + (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+
 const memo = new Map();
 export function played(games) {
   return games.map(g => { const k = g.id + '|' + g.log.length + '|' + g.cfg.players.join('|'); let s = memo.get(k); if (!s) memo.set(k, s = replay(g.cfg, g.log)); return { g, s }; }).filter(({ g, s }) => s.winner !== null || g.cut && g.log.length);

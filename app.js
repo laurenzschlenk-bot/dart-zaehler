@@ -1,5 +1,6 @@
 import { RING, CRICKET, parse, label, replay, average, mpr, checkout } from './engine.js';
-import { key, clean, played, people, pack, unpack } from './stats.js';
+import { key, clean, pid, played, people, pack, unpack } from './stats.js';
+import { group, secret } from './gruppe.js';
 import { understand, spoken, route, stream } from './voice.js';
 const $ = i => document.getElementById(i), app = $('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -16,23 +17,55 @@ const games = () => { const m = new Map(cloud || []); for (const [id, g] of Obje
 const ok = g => g.cfg && Array.isArray(g.log) && Array.isArray(g.cfg.players);
 async function flush() {
   if (!table || busy) return; busy = true;
-  try { for (const id of Object.keys(pend)) { const g = pend[id]; if (g) await table.doc(id).set(g); else await table.doc(id).delete(); if (cloud) g ? cloud.set(id, g) : cloud.delete(id); if (pend[id] === g) delete pend[id]; mem.set('pend', pend); } status = 'cloud'; }
+  try { for (const id of Object.keys(pend)) { if (privat.includes(id)) continue; const g = pend[id]; if (g) await table.doc(id).set(g); else await table.doc(id).delete(); if (cloud) g ? cloud.set(id, g) : cloud.delete(id); if (pend[id] === g) delete pend[id]; mem.set('pend', pend); }
+    if (team) for (const [id, n] of Object.entries(kader)) { await team.person(id, n); if (kader[id] === n) delete kader[id]; mem.set('kader', kader); } if (!team) status = 'cloud'; }
   catch { status = 'fail'; setTimeout(flush, 20000); }
-  busy = false; if (view === 'stats') draw();
+  busy = false; if (view === 'stats') soft();
 }
 let full = false;
-function store(id, g) { pend[id] = g; full = !mem.set('pend', pend); flush(); if (document.documentElement.dataset.own !== undefined) navigator.storage?.persist?.().catch(() => {}); }
+/* Gruppe: gemeinsame Spiele, nur auf der eigenen Webseite mit eingetragener Datenbank */
+const DB = document.documentElement.dataset.db || '';
+let team = null, kader = mem.get('kader', {});   // angelegte Spieler, noch nicht in der Gruppe: p-… -> Name, null heißt entfernt
+const crew = () => { const m = new Map(team?.crew || []); for (const [id, n] of Object.entries(kader)) n ? m.set(id, n) : m.delete(id); return [...m.values()]; };
+function enlist(n, on = true) { n = clean(n); if (!n) return; kader[pid(n)] = on ? n : null; mem.set('kader', kader); if (team) flush(); }
+/** Link mit Spielern: …#p=Anna,Ben */
+{ const m = location.hash.match(/[#&]p=([^&]+)/); if (m) { try { decodeURIComponent(m[1]).split(',').slice(0, 20).forEach(n => enlist(n)); } catch { /* unlesbar */ } history.replaceState(null, '', location.pathname + location.search + location.hash.replace(/[#&]p=[^&]+/, '')); } }
+let invite = null, privat = mem.get('privat', []), synced = 0;
+function enter(k) {
+  team = group(DB, k, { get: () => mem.get('gruppe', null), set: v => mem.set('gruppe', v) }); table = team; cloud = team.map; status = 'wait'; mem.set('gruppenlink', k); pull();
+}
+async function pull() {
+  if (!team) return; const t = team;
+  try { const neu = await t.sync(); if (team !== t) return; const was = status; synced = Date.now(); status = 'cloud'; flush(); if (neu || was !== status) { if (view === 'stats' || view === 'start') soft(); } }
+  catch (e) { if (team !== t) return; status = e.denied ? 'denied' : 'fail'; if (view === 'stats') soft(); }
+}
+function join(share) {
+  const k = invite; invite = null; msg = ''; for (const id of Object.keys(pend)) if (!pend[id]) delete pend[id]; for (const id of Object.keys(kader)) if (!kader[id]) delete kader[id];
+  privat = share ? [] : Object.keys(pend); mem.set('privat', privat); mem.set('pend', pend); enter(k); go('stats');
+}
+function invited(text) {
+  const k = DB && secret(text); if (!k) return false; if (k === mem.get('gruppenlink', '')) return true; invite = k; return true;
+}
+if (DB) {
+  const k = mem.get('gruppenlink', ''); if (k) setTimeout(() => enter(k));
+  // Der Schlüssel soll nicht in der Adresszeile stehen bleiben, sonst gibt man ihn versehentlich weiter
+  const look = () => { if (location.hash.startsWith('#g=')) { invited(location.hash); history.replaceState(null, '', location.pathname + location.search); return true; } }; look();
+  addEventListener('hashchange', () => { if (look() && view !== 'play') go('start'); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - synced > 15000) pull(); }); addEventListener('online', () => { pull(); });
+  setInterval(() => { if (!document.hidden && (view === 'stats' || view === 'start')) pull(); }, 60000);
+}
+function store(id, g) { if (!g && privat.includes(id)) { delete pend[id]; privat = privat.filter(x => x !== id); mem.set('privat', privat); } else pend[id] = g; full = !mem.set('pend', pend); flush(); if (document.documentElement.dataset.own !== undefined) navigator.storage?.persist?.().catch(() => {}); }
 /** Angefangenes Spiel ablegen: Würfe zählen in der Statistik, Sieg oder Niederlage nicht */
 function park() { if (game?.log.length >= 3) store('g' + game.at.toString(36) + Math.random().toString(36).slice(2, 6), { cfg: game.cfg, log: game.log, at: game.at, end: Date.now(), cut: true }); game = null; keep(); }
 (async () => {
-  const t = setTimeout(() => { if (status === 'wait') { status = 'local'; if (view === 'stats') draw(); } }, 10000);
+  const t = setTimeout(() => { if (status === 'wait' && !team) { status = 'local'; if (view === 'stats') draw(); } }, 10000);
   try {
-    const use = globalThis.claude?.use; if (!use) throw 0;
+    const use = globalThis.claude?.use; if (!use || DB) throw 0;
     const [db, user] = await Promise.all([use('db'), use('user')]), uid = await user.id(); if (!db || !uid) throw 0;
     table = db.collection(`data/users/${uid}/lists/games`);
     table.onSnapshot(s => { clearTimeout(t); cloud = new Map(s.docs.map(d => [d.id, d.data()])); status = 'cloud'; if (view === 'stats' || view === 'start') soft(); }, () => { status = 'fail'; });
     flush();
-  } catch { clearTimeout(t); status = 'local'; if (view === 'stats') draw(); }
+  } catch { clearTimeout(t); if (!team) status = 'local'; if (view === 'stats') draw(); }
 })();
 const soft = () => { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement)) return; if (!app.contains(document.activeElement) || view === 'stats') draw(); };
 
@@ -56,13 +89,19 @@ const dart = ([x, y], old) => `<g class="dart${old ? ' old' : ''}" transform="tr
 const seg = (id, name, list, val) => `<fieldset><legend>${name}</legend><div class="seg">${list.map(([v, t]) => `<label><input type="radio" name="${id}" id="${id}-${v}" value="${v}"${String(val) === String(v) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
 const step = (id, name, v) => `<div><span class="t" style="display:block;font-weight:700;margin-bottom:7px">${name}</span><div class="step"><button type="button" id="${id}-m" data-step="${id},-1" aria-label="${name}: weniger"${v < 2 ? ' disabled' : ''}>−</button><span class="num" aria-live="polite">${v}</span><button type="button" id="${id}-p" data-step="${id},1" aria-label="${name}: mehr"${v > 10 ? ' disabled' : ''}>+</button></div></div>`;
 const rules = c => c.game === 'cricket' ? 'Cricket' : `${c.start}, ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[c.out]}${c.in === 'double' ? ', Double In' : ''}`;
+function inviteCard() {
+  const n = Object.values(pend).filter(Boolean).length;   // noch nicht geteilte Spiele
+  return `<div class="banner" id="invite"><p>Du bist zu einer gemeinsamen Statistik eingeladen. Alle in der Gruppe sehen Namen und Ergebnisse.</p>${n ? `<button type="button" class="card" data-do="joinall">Beitreten und meine ${n === 1 ? 'Spiel' : n + ' Spiele'} teilen</button><button type="button" class="card" data-do="joinnew">Beitreten, nur neue Spiele teilen</button>` : '<button type="button" class="card" data-do="joinall">Beitreten</button>'}<button type="button" class="link" data-do="nojoin">Nicht beitreten</button></div>`.replace('meine Spiel ', 'mein Spiel ');
+}
 /** Bekannte Spieler, zuletzt aktive zuerst. „Spieler 1“ und so weiter sind Platzhalter. */
-const roster = () => people(played(games())).filter(a => !/^spieler \d+$/.test(a.key)).sort((a, b) => b.last - a.last);
+const fresh = list => crew().filter(n => !list.some(a => a.key === key(n))).sort((a, b) => a.localeCompare(b, 'de')).map(name => ({ name, key: key(name) }));
+const roster = () => { const all = people(played(games())); return [...all.filter(a => !/^spieler \d+$/.test(a.key)).sort((a, b) => b.last - a.last).slice(0, 12), ...fresh(all)]; };
 function start() {
-  const x = cfg.game === 'x01', known = roster().filter(a => !cfg.players.some(p => key(p) === a.key)).slice(0, 10).map(a => a.name);
+  const x = cfg.game === 'x01', known = roster().filter(a => !cfg.players.some(p => key(p) === a.key)).map(a => a.name);
   const n = cfg.players.length;
   app.innerHTML = `<div class="start"><div class="poster">${board()}<h1>Dart-Zähler</h1></div>
   ${game ? `<div class="banner"><p>Ein Spiel läuft noch: ${rules(game.cfg)} mit ${esc(game.cfg.players.join(', '))}</p><button type="button" class="card go" data-do="resume" style="background:#fff;color:#1A1012">Weiterspielen</button></div>` : ''}
+  ${invite ? inviteCard() : ''}
   <form class="form card" id="form" style="margin-top:16px">
   ${seg('game', 'Spiel', [['x01', 'Runterspielen'], ['cricket', 'Cricket']], cfg.game)}
   ${x ? seg('start', 'Startpunkte', [[301, '301'], [501, '501'], [701, '701']], cfg.start) + seg('out', 'Fertig machen mit', [['double', 'Doppel'], ['master', 'Doppel/Triple'], ['single', 'Beliebig']], cfg.out) + seg('in', 'Anfangen mit', [['single', 'Beliebig'], ['double', 'Doppel']], cfg.in) : '<p class="note">Triff 20 bis 15 und Bull je dreimal. Danach sammelst du dort Punkte, bis alle anderen das Feld auch zu haben.</p>'}
@@ -311,11 +350,23 @@ function person(a, all) {
 function stats() {
   const all = played(games()), list = people(all).sort((a, b) => average(b) - average(a) || b.n - a.n), top = Math.max(1, ...list.map(average)), own = document.documentElement.dataset.own !== undefined;
   const me = who && list.find(a => a.key === who); if (me) { app.innerHTML = person(me, all); return; } who = null;
-  const where = full ? 'Der Speicher des Browsers ist voll. Sichere deine Spiele und lösche alte.' : { cloud: 'Gespeichert in deinem Konto, auf allen Geräten.', local: 'Nur auf diesem Gerät gespeichert.', fail: 'Konto gerade nicht erreichbar. Neue Spiele bleiben auf diesem Gerät und werden nachgetragen.', wait: 'Spiele werden geladen …' }[status];
+  const where = full ? 'Der Speicher des Browsers ist voll. Sichere deine Spiele und lösche alte.' : team ? { cloud: `Gemeinsam mit deiner Gruppe. Abgeglichen um ${new Date(synced).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.`, wait: 'Gemeinsame Spiele werden geladen …', denied: 'Der Gruppenlink gilt nicht. Lass dir den aktuellen schicken.', fail: 'Gruppe gerade nicht erreichbar. Neue Spiele werden nachgetragen.' }[status] : { cloud: 'Gespeichert in deinem Konto, auf allen Geräten.', local: 'Nur auf diesem Gerät gespeichert.', fail: 'Konto gerade nicht erreichbar. Neue Spiele bleiben auf diesem Gerät und werden nachgetragen.', wait: 'Spiele werden geladen …' }[status];
   app.innerHTML = `<div class="page"><div class="row" style="align-items:center"><h1>Statistik</h1><button type="button" data-do="home" style="flex:none">Zurück</button></div><p class="note">${where}</p>
   ${all.length ? `<section class="card"><h2>Spieler</h2><p class="note">Schnitt pro Aufnahme. Tipp auf einen Namen für das ganze Profil.</p>${list.map(a => `<button type="button" class="person" data-who="${esc(a.key)}"><span class="top"><b>${esc(a.name)}</b><span class="num">${a.darts ? de(average(a)) : '–'}</span></span><span class="bar"><i style="width:${average(a) / top * 100}%"></i></span><span class="facts"><span><b>${a.n}</b> ${a.n === 1 ? 'Spiel' : 'Spiele'}</span>${a.duel ? `<span><b>${a.w}</b> gewonnen</span>` : ''}${a.darts ? `<span>Höchste <b>${a.best || '–'}</b></span><span>Checkout <b>${a.out || '–'}</b></span><span>180er <b>${a.c180}</b></span>` : ''}${a.tries ? `<span>Doppel <b>${pct(a.outs, a.tries)}</b></span>` : ''}</span></button>`).join('')}</section>
   <section class="card"><h2>Letzte Spiele</h2>${rows(all)}</section>` : `<section class="card"><h2>${status === 'wait' ? 'Einen Moment' : 'Noch kein Spiel gespeichert'}</h2>${status === 'wait' ? '' : '<p style="margin:8px 0 14px">Nach dem ersten Spiel bekommt jeder Spieler hier sein Profil: Schnitt, Siege, höchste Aufnahme, bester Checkout und mehr.</p><button type="button" class="go" data-do="home" style="width:100%">Spiel starten</button>'}</section>`}
-  <section class="card" id="save"><h2>Sicherung</h2><p class="note" style="margin:6px 0 10px">${own ? 'Die Spiele liegen nur in diesem Browser. Mit einer Sicherung bringst du sie auf ein anderes Handy oder holst sie zurück.' : 'Kopier deine Spiele und füg sie auf der Webseite unter Statistik, Sicherung ein.'}</p><div class="row">${all.length ? `<button type="button" data-do="backup">${own ? 'Datei sichern' : 'Spiele kopieren'}</button>` : ''}${own ? '<button type="button" data-do="pickfile">Datei einlesen</button><input type="file" id="file" accept=".json,application/json,text/plain" hidden>' : ''}</div><div class="say" style="margin-top:8px"><input type="text" id="paste" autocomplete="off" placeholder="Kopierte Spiele hier einfügen" aria-label="Kopierte Spiele"><button type="button" data-do="paste">Einlesen</button></div><p class="note" id="saved" role="status">${esc(msg)}</p></section></div>`;
+  ${crewCard(list)}
+  ${DB ? teamCard() : ''}
+  <section class="card" id="save"><h2>Sicherung</h2><p class="note" style="margin:6px 0 10px">${team ? 'Eine Kopie aller Spiele als Datei. Eingelesene Spiele landen in der Gruppe.' : own ? 'Die Spiele liegen nur in diesem Browser. Mit einer Sicherung bringst du sie auf ein anderes Handy oder holst sie zurück.' : 'Kopier deine Spiele und füg sie auf der Webseite unter Statistik, Sicherung ein.'}</p><div class="row">${all.length ? `<button type="button" data-do="backup">${own ? 'Datei sichern' : 'Spiele kopieren'}</button>` : ''}${own ? '<button type="button" data-do="pickfile">Datei einlesen</button><input type="file" id="file" accept=".json,application/json,text/plain" hidden>' : ''}</div><div class="say" style="margin-top:8px"><input type="text" id="paste" autocomplete="off" placeholder="Kopierte Spiele hier einfügen" aria-label="Kopierte Spiele"><button type="button" data-do="paste">Einlesen</button></div><p class="note" id="saved" role="status">${esc(msg)}</p></section></div>`;
+}
+function crewCard(list) {
+  const f = fresh(list);
+  return `<section class="card" id="crew"><h2>Spieler anlegen</h2><p class="note" style="margin:6px 0 10px">Angelegte Spieler kannst du beim Start direkt antippen.</p><div class="say"><input type="text" id="newp" maxlength="18" autocomplete="off" placeholder="Name" aria-label="Name des neuen Spielers"><button type="button" data-do="enlist">Anlegen</button></div>${f.length ? `<p class="note" style="margin:12px 0 6px">Noch ohne Spiel. Antippen entfernt den Namen.</p><div class="names">${f.map(a => `<button type="button" data-off="${esc(a.name)}" aria-label="${esc(a.name)} entfernen">${esc(a.name)} ×</button>`).join('')}</div>` : ''}</section>`;
+}
+const teamMsg = () => `<p class="note" id="teamsg" role="status">${esc(teamNote)}</p>`; let teamNote = '';
+function teamCard() {
+  const n = privat.filter(id => pend[id]).length;
+  return `<section class="card" id="team"><h2>Gemeinsame Statistik</h2>` + (team ? `<p class="note" style="margin:6px 0 10px">Wer den Gruppenlink hat, sieht alle Spiele und trägt neue ein. Gib ihn nur an Mitspieler.</p><div class="row"><button type="button" data-do="invitelink">Gruppenlink teilen</button><button type="button" data-do="leave">${sure === 'leave' ? 'Wirklich verlassen?' : 'Gruppe verlassen'}</button></div>${n ? `<div class="row" style="margin-top:8px"><button type="button" data-do="shareall">${n === 1 ? 'Ein Spiel liegt' : n + ' Spiele liegen'} nur auf diesem Gerät. Auch teilen</button></div>` : ''}`
+    : `<p class="note" style="margin:6px 0 10px">Mit einem Gruppenlink sehen alle dieselben Spieler und Spiele.</p><div class="say"><input type="text" id="glink" autocomplete="off" autocapitalize="none" placeholder="Gruppenlink einfügen" aria-label="Gruppenlink"><button type="button" data-do="enterlink">Beitreten</button></div>`) + teamMsg() + '</section>';
 }
 function restore(text) {
   const r = unpack(text, new Set(games().map(g => g.id))); if (!r) msg = 'Das ist keine Sicherung aus dem Dart-Zähler.';
@@ -341,12 +392,23 @@ const acts = {
     if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); tell('Sicherung weitergegeben.'); } catch (e) { if (e.name !== 'AbortError') tell('Teilen ging hier nicht.'); } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); tell('Datei gesichert.');
   },
+  enlist() { enlist($('newp').value); redraw('newp'); },
+  joinall: () => join(true), joinnew: () => join(false), nojoin() { invite = null; draw(); },
+  enterlink() { if (invited($('glink').value)) { teamNote = ''; go('start'); } else { const e = $('teamsg'); e.textContent = 'Das ist kein Gruppenlink. Kopier ihn vollständig.'; } },
+  shareall() { privat = []; mem.set('privat', privat); flush(); draw(); },
+  leave() { if (sure !== 'leave') { sure = 'leave'; return draw(); } sure = null; team = table = cloud = null; status = 'local'; for (const k of ['gruppe', 'gruppenlink', 'privat']) try { localStorage.removeItem('dart.' + k); } catch { /* egal */ } privat = []; teamNote = 'Du hast die Gruppe verlassen.'; draw(); },
+  async invitelink() {
+    const url = location.origin + location.pathname + '#g=' + mem.get('gruppenlink', ''), tell = t => { teamNote = t; const e = $('teamsg'); if (e) e.textContent = t; };
+    if (matchMedia('(pointer:coarse)').matches && navigator.share) { try { await navigator.share({ title: 'Dart-Zähler', text: 'Unsere Dart-Statistik', url }); } catch (e) { if (e.name !== 'AbortError') tell('Teilen ging hier nicht.'); } return; }
+    navigator.clipboard.writeText(url).then(() => tell('Gruppenlink kopiert.'), () => tell('Kopieren ging hier nicht.'));
+  },
   rename() {
     const n = clean($('newname').value), k = key(n), all = games().filter(g => g.cfg.players.some(p => key(p) === who)); if (!n) { msg = 'Bitte einen Namen eingeben.'; return redraw('newname'); }
     if (k !== who && all.some(g => g.cfg.players.some(p => key(p) === k))) { msg = `${n} hat schon gegen diesen Spieler gespielt. Zusammenlegen geht deshalb nicht.`; sure = null; return redraw('newname'); }
     if (k !== who && games().some(g => g.cfg.players.some(p => key(p) === k)) && sure !== 'merge') { sure = 'merge'; msg = `${n} gibt es schon. Noch einmal tippen legt beide zusammen.`; const v = n; redraw('newname'); $('newname').value = v; return; }
     const swap = c => ({ ...c, players: c.players.map(p => key(p) === who ? n : p) });
     for (const { id, ...g } of all) pend[id] = { ...g, cfg: swap(g.cfg) }; if (k !== who) for (const { id, ...g } of games().filter(g => g.cfg.players.some(p => key(p) === k && p !== n))) pend[id] = { ...g, cfg: { ...g.cfg, players: g.cfg.players.map(p => key(p) === k ? n : p) } };
+    if (crew().some(p => key(p) === who)) { if (k !== who) enlist(who, false); enlist(n); }
     full = !mem.set('pend', pend); flush(); cfg = swap(cfg); if (game) game.cfg = swap(game.cfg); keep(); who = k; sure = null; msg = 'Geändert.'; draw();
   }, home: () => go('start'), menu: () => { sure = null; menu(); }, close: () => $('menu').close(), undo() { batch = 0; undo(); }, mic, say: said, copylog() { navigator.clipboard.writeText(logbook.join('\n')).then(() => { $('menu').querySelector('[data-do=copylog]').textContent = 'Kopiert'; }, () => {}); }, copy() { navigator.clipboard.writeText('https://claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE').then(() => show('Link kopiert. In Safari einfügen.'), () => show('claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE')); },
   mode() { mode = mode === 'board' ? 'keys' : 'board'; mem.set('mode', mode); input(); paint(); },
@@ -358,6 +420,7 @@ const acts = {
 addEventListener('click', e => {
   const b = e.target.closest('button,#board'); if (!b || b.disabled) return; const d = b.dataset;
   if (b.id === 'board') { const m = b.getScreenCTM(), x = (e.clientX - m.e) / m.a, y = (e.clientY - m.f) / m.d; if (Math.hypot(x, y) < 200) { const h = hit(x, y); add(h, [x, y]); } return; }
+  if (d.off) { enlist(d.off, false); const y = scrollY; draw(); return scrollTo(0, y); }
   if (d.who) { who = d.who; open = null; msg = ''; return go('stats'); }
   if (d.do) return acts[d.do]();
   if (d.hit) return add(d.hit);

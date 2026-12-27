@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /g/{key}/games/{id} {
+      function member() {
+        return hashing.sha256(key).toHexString().lower() == 'cd42f5aea7438a01aaca9dd08c47543b117bbfb8fc61592d48d538294c733fe1';
+      }
+      allow read: if member();
+      allow create, update: if member()
+        && id.matches('^[A-Za-z0-9_-]{1,40}$')
+        && request.resource.data.keys().hasOnly(['j', 'd', 'u'])
+        && request.resource.data.keys().hasAll(['j', 'd', 'u'])
+        && request.resource.data.j is string
+        && request.resource.data.j.size() < 60000
+        && request.resource.data.d is bool
+        && request.resource.data.u == request.time;
+    }
+  }
+}
