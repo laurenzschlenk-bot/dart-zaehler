@@ -86,7 +86,7 @@ function play() {
 function input() {
   const cr = game.cfg.game === 'cricket'; $('mode').textContent = mode === 'board' ? 'Tasten' : 'Scheibe';
   if (mode === 'board') $('input').innerHTML = board(true, cr);
-  else { $('input').innerHTML = `<div class="keys"><div class="mul">${[['S', 'Einfach'], ['D', 'Doppel'], ['T', 'Triple']].map(([k, t]) => `<button type="button" id="mul-${k}" data-mul="${k}" aria-pressed="${mul === k}">${t}</button>`).join('')}</div>${Array.from({ length: 20 }, (_, i) => `<button type="button" data-num="${i + 1}" class="c${i % 5}${cr && i < 14 ? ' off' : ''}">${i + 1}</button>`).join('')}<button type="button" class="w3" data-hit="S25">25</button><button type="button" class="w2" data-hit="D25">Bull 50</button></div>`; }
+  else { $('input').innerHTML = `<div class="keys"><div class="mul">${[['S', 'Einfach'], ['D', 'Doppel'], ['T', 'Triple']].map(([k, t]) => `<button type="button" id="mul-${k}" data-mul="${k}" aria-pressed="${mul === k}">${t}</button>`).join('')}</div>${Array.from({ length: 20 }, (_, i) => `<button type="button" data-num="${i + 1}" class="c${i % 5}${cr && i < 14 ? ' off' : ''}">${i + 1}</button>`).join('')}<button type="button" class="w3" data-hit="S25">Bull 25</button><button type="button" class="w2" data-hit="D25">Bullseye 50</button></div>`; }
 }
 function paint() {
   const c = game.cfg, s = replay(c, game.log), x = c.game === 'x01', n = c.players.length;

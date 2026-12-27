@@ -1,29 +1,8 @@
 // Eigenes Ohr: Das Mikrofon bleibt offen, die Erkennung (Vosk) läuft auf dem Gerät. Kein Ton verlässt das Handy.
 import { createVoskClient } from './vendor/vosk.wasm.js';
-import { words, understand } from './voice.js';
+import { Meter, Gate, tidy } from './filter.js';
 
 const url = p => new URL(p, import.meta.url).href, MODEL = url('model/de.tar.gz');
-const ZEHN = { drei: 'dreizehn', vier: 'vierzehn', fünf: 'fünfzehn', sechs: 'sechzehn', sieben: 'siebzehn', acht: 'achtzehn', neun: 'neunzehn' };
-const MUL = /^(triple|trippel|tripel|doppel|double)$/, EYE = /^(ei|eye|zwei|zeit|hai|sei|seite|bei|frei|drei|eis)$/;
-
-const SOFT = new Set('äh hm ah oh ach und dann also ja das war ist die der eine so okay hey moment ich glaube na hier jetzt'.split(' '));
-const dart = w => { const u = understand(words(w)); return u.open || u.ok && (u.darts.length > 0 || u.undo || u.fill || u.ask || u.again); };
-
-/** Erkennung -> Wortliste für understand() */
-export function tidy(result) {
-  const r = (result || []).map(w => ({ ...w })), out = [];
-  for (let i = 0; i < r.length; i++) {
-    const w = r[i], next = r[i + 1], prev = out[out.length - 1];
-    if (next?.word === 'zehn' && ZEHN[w.word] && next.start - w.end < .08) { out.push(ZEHN[w.word]); i++; continue; }   // „fünf zehn“ in einem Atemzug
-    if (w.word === 'bull' && next && EYE.test(next.word) && next.start - w.end < .15) { out.push('bull'); i++; continue; }
-    if (w.conf < .45 && !MUL.test(w.word) && !MUL.test(prev || '')) { out.push('unklar'); continue; }
-    out.push(w.word === '[unk]' ? 'unklar' : w.word);
-  }
-  const chat = out.some(w => !SOFT.has(w) && !dart(w));
-  // Mitten im Gerede zählt nur Eindeutiges wie „Triple 20“. „Noch zwei Bier“ trägt nichts ein.
-  return words((chat ? out.map((w, i) => dart(w) && !MUL.test(w) && !MUL.test(out[i - 1] || '') ? 'unklar' : w) : out).join(' '));
-}
-
 async function fetchModel(progress) {
   if (!globalThis.caches) return; const c = await caches.open('dart-modell'); if (await c.match(MODEL)) return;
   const res = await fetch(MODEL); if (!res.ok) throw Error('Modell'); const size = +res.headers.get('content-length') || 45e6; let n = 0; const parts = [], rd = res.body.getReader();
@@ -33,7 +12,7 @@ async function fetchModel(progress) {
 
 /** on: { state(name, percent), text(list), partial(text), level(0..1) }. state: laden, startet, hört, stockt, aus, verboten, fehler */
 export function createEar(on) {
-  let want = false, state = 'aus', ctx = null, media = null, node = null, src = null, rec = null, model = null, muted = false, last = 0, tried = 0, sent = 0, back = 0, dog = 0, lock = null, building = null, again = 0;
+  let rate = 48000, want = false, state = 'aus', ctx = null, media = null, node = null, src = null, rec = null, model = null, muted = false, last = 0, tried = 0, sent = 0, meter = null, gate = null, back = 0, dog = 0, lock = null, building = null, again = 0;
   const set = (s, p) => { state = s; on.state(s, p); };
   const load = () => model ||= (async () => {
     await fetchModel(p => want && set('laden', p)); if (want) set('startet');
@@ -44,7 +23,7 @@ export function createEar(on) {
 
   async function openMic() {
     media?.getTracks().forEach(t => t.stop());
-    media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
     if (!want) return drop(); media.getTracks()[0].onended = () => { last = Math.min(last, Date.now() - 2500); };
     if (!ctx || ctx.state === 'closed') { ctx = new (globalThis.AudioContext || globalThis.webkitAudioContext)(); node = null; }
     if (!node) {
@@ -60,14 +39,15 @@ export function createEar(on) {
     if (s > 0) { last = Date.now(); tried = 0; } on.level(muted ? 0 : Math.min(1, Math.sqrt(s / (b.length / 8)) * 9));
     if (!rec) return; if (state === 'stockt' && s > 0) set('hört');
     if (sent - back > 40) return;   // Gerät kommt nicht nach: lieber Ton auslassen als immer später antworten
-    sent++; rec.acceptWaveformFloat(muted ? new Float32Array(b.length) : b, ctx.sampleRate);
+    const [clean, raw] = gate.process(muted ? new Float32Array(b.length) : b, meter.voice); if (!clean.length) return;
+    meter.push(raw); meter.busy = gate.busy; sent++; rec.acceptWaveformFloat(clean, rate);
   }
   function drop() { media?.getTracks().forEach(t => t.stop()); media = null; src?.disconnect(); src = null; }
   async function ready() {
-    const { m, g } = await load(); if (!want || rec) return; sent = back = 0;
+    const { m, g } = await load(); if (!want || rec) return; sent = back = 0; rate = ctx.sampleRate; meter = new Meter(rate); gate = new Gate(rate);
     const r = new m.KaldiRecognizer(ctx.sampleRate, g); r.setWords(true);
     r.on('partialresult', e => { back++; if (e.result?.partial && !muted) on.partial(e.result.partial.replaceAll('[unk]', '…')); });
-    r.on('result', e => { back++; const w = tidy(e.result?.result); if (w.length && want) on.text(w); });
+    r.on('result', e => { back++; const w = tidy(e.result?.result, meter); if (w.length && want) on.text(w); });
     r.on('error', () => { back++; }); rec = r;
   }
   // Wächter: Kommt zwei Sekunden kein Ton an, ist das Mikrofon weg. Dann neu öffnen, ohne dass jemand tippen muss.

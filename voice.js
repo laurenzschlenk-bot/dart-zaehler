@@ -2,14 +2,14 @@
 const NUM = { null: 0, eins: 1, eine: 1, zwei: 2, zwo: 2, drei: 3, vier: 4, 'fünf': 5, sechs: 6, sex: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, 'zwölf': 12, dreizehn: 13, vierzehn: 14, 'fünfzehn': 15, sechzehn: 16, siebzehn: 17, achtzehn: 18, neunzehn: 19, zwanzig: 20, 'fünfundzwanzig': 25, 'fünfzig': 50 };
 const TIMES = { einmal: 1, zweimal: 2, dreimal: 3 };
 const MUL = [[/^(doppel|doppelt|doppelte|doppelter|doppler|dobbel|toppel|double|dabbel|dabble|dubbel|d)$/, 'D'], [/^(triple|tripel|trippel|tripple|tripell|tribel|tribble|dribbel|dribble|dripel|treble|trip|tripp|triebel|dreifach|dreifache|t)$/, 'T'], [/^(einfach|einfache|single|singel|s)$/, 'S']];
-const MISS = /^(daneben|vorbei|nichts|fehlwurf|miss|nix|kein|keiner|keine|0)$/, BULL = /^(bull|bulls|bullseye|bulli|bul|bulle|bullen|buhl|boule|pool)$/, FILL = /^(weiter|nächster|nächste|fertig)$/;
-const UNDO = /^(zurück|rückgängig|korrektur|korrigieren|korrigiere|falsch|stopp|löschen|lösche)$/, ASK = /^(rest|finish|checkout|stand|punktestand)$/, AGAIN = /^(revanche|nochmal)$/;
+const MISS = /^(daneben|vorbei|nichts|fehlwurf|miss|nix|kein|keiner|keine|0)$/, EYE = /^bullseye$/, BULL = /^(bull|bulls|bulli|bul|bulle|bullen|buhl|boule|pool)$/, FILL = /^(weiter|nächster|nächste|fertig)$/;
+const UNDO = /^(zurück|rückgängig|korrektur|korrigieren|korrigiere|falsch|stopp|storno|rückwärts|löschen|lösche)$/, ASK = /^(rest|finish|checkout|stand|punktestand)$/, AGAIN = /^(revanche|nochmal)$/;
 // So schreibt die Erkennung „Bullseye“ alles
 const BULLSEYE = /\b(?:bulls?|bulles?|buls?|pulls?|puls|pools?|bowls?|boules?|wolfs?|balls?)[\s-]*(?:eyes?|ei|ai|sei|seil|seile|hai|high|eis|reif)(?![a-zäöü])/g;
 // Knapp verhörte Schlüsselwörter; Zahlen nicht, sonst wird „Nacht“ zur Acht
 const NEAR = ['doppel', 'triple', 'trippel', 'bullseye', 'daneben'];
 const far = (a, b) => { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; } return p[b.length]; };
-const known = w => /\d/.test(w) || w.length < 5 || SKIP.test(w) || MUL.some(([x]) => x.test(w)) || [MISS, BULL, FILL, UNDO, ASK, AGAIN].some(x => x.test(w)) || w in TIMES || Object.hasOwn(NUM, w);
+const known = w => /\d/.test(w) || w.length < 5 || SKIP.test(w) || MUL.some(([x]) => x.test(w)) || [MISS, EYE, BULL, FILL, UNDO, ASK, AGAIN].some(x => x.test(w)) || w in TIMES || Object.hasOwn(NUM, w);
 const near = w => known(w) ? w : NEAR.find(n => Math.abs(n.length - w.length) < 3 && far(w, n) <= (w.length > 6 ? 2 : 1)) || w;
 const PREFIX = /(doppel(?:te?r?(?![a-zäöü]))?|double|triple|tripel|trippel|tripple|tribel|tribble|dribbel|dribble|dobbel|toppel|dubbel|treble|dreifach(?:e(?![a-zäöü]))?)[\s-]*(?=[a-zäöü\d])/g;
 const SKIP = /^(und|dann|die|der|das|den|hey|he|also|ok|okay|noch|äh|ähm|hm|ja|ich|habe|hab|geworfen|getroffen|punkt|punkte|oder|so|war|waren|mal|darts|dart|pfeil|pfeile|jetzt|erst|danach|eye|eyes|eine|einen|ein|treffer|ist|im|in|auf|bitte|mein|meine|wie|viel|was|brauche|steht|es|von|nein|nee)$/;
@@ -17,7 +17,8 @@ const SKIP = /^(und|dann|die|der|das|den|hey|he|also|ok|okay|noch|äh|ähm|hm|ja
 /** Text -> einheitliche Wörter: Zahlwörter werden Ziffern, zusammengezogene Zahlen („8816“) getrennt. */
 export function words(text) {
   return text.toLowerCase().normalize('NFC').replace(/ß/g, 'ss')
-    .replace(/['’‘`´]/g, '').replace(BULLSEYE, ' bull ').replace(/\bda neben\b/g, 'daneben').replace(/\b(doppel|double) ?top\b/g, 'doppel 20').replace(/(\d)\s*(?:x|×)\s*(?=[a-zäöü\d])/g, '$1 mal ')
+    .replace(/['’‘`´]/g, '').replace(BULLSEYE, ' bullseye ')
+    .replace(/\brück ?gängig(?: machen| gemacht)?(?![a-zäöü])/g, 'rückgängig').replace(/\bda neben\b/g, 'daneben').replace(/\b(doppel|double) ?top\b/g, 'doppel 20').replace(/(\d)\s*(?:x|×)\s*(?=[a-zäöü\d])/g, '$1 mal ')
     .replace(PREFIX, '$1 ').replace(/\b([dts])(\d{1,2})\b/g, '$1 $2').split(/[^a-zäöü\d]+/).filter(Boolean)
     .flatMap(w => Object.hasOwn(NUM, w) && w !== 'eine' ? [String(NUM[w])] : /^\d{2,6}$/.test(w) ? split(w) : [near(w)]);
 }
@@ -45,7 +46,10 @@ export function understand(text) {
     if (w in TIMES) { times = TIMES[w]; return; }
     if (/^[23]$/.test(w) && next === 'mal') { times = +w; return; }
     if (m) { if (mul) r.ok = false; mul = m[1]; r.keyword = true; return; }
-    if (BULL.test(w)) { r.keyword = true; return put(mul === 'S' ? 'S25' : 'D25'); }
+    // Bull = 25, Bullseye = 50. „Bull 25“ und „Bullseye 50“ sind jeweils ein Dart
+    if (/^(25|50)$/.test(w) && /^bull/.test(list[i - 1] || '')) return;
+    if (EYE.test(w)) { r.keyword = true; mul = null; return put('D25'); }
+    if (BULL.test(w)) { r.keyword = true; const two = mul === 'D' || next === '50'; mul = null; return put(two ? 'D25' : 'S25'); }
     if (MISS.test(w)) { if (!(/^kein/.test(w) && MISS.test(next || ''))) put('0'); return; }
     if (UNDO.test(w)) { r.undo = true; r.darts = []; mul = null; return; }
     if (FILL.test(w)) { r.fill = true; return; }
@@ -57,7 +61,7 @@ export function understand(text) {
   if (odd) { if (r.ok && strong.length) r.darts = strong; else { r.ok = false; } if (r.undo && !strong.length) r.ok = false; r.ask = r.fill = false; }
   r.open = mul !== null || times > 1; return r;
 }
-export const spoken = d => d === '0' ? 'daneben' : d === 'D25' ? 'Bull' : d[0] === 'T' ? 'Triple ' + d.slice(1) : d[0] === 'D' ? 'Doppel ' + d.slice(1) : d.slice(1);
+export const spoken = d => d === '0' ? 'daneben' : d === 'D25' ? 'Bullseye 50' : d === 'S25' ? 'Bull 25' : d[0] === 'T' ? 'Triple ' + d.slice(1) : d[0] === 'D' ? 'Doppel ' + d.slice(1) : d.slice(1);
 export const route = way => way.map(spoken).join(', ');
 
 /** Laufender Wortstrom: feed() bekommt immer den ganzen bisherigen Text, auch wenn die Erkennung ihn umschreibt.

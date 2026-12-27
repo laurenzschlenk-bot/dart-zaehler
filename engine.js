@@ -1,9 +1,9 @@
 // Spielregeln. Ein Spiel ist nur Einstellung + Liste der Darts; alles andere wird daraus berechnet.
-// Darts: 'S20' 'D20' 'T20' 'S25' 'D25' (Bull) oder '0' (daneben)
+// Darts: 'S20' 'D20' 'T20' 'S25' (Bull, 25) 'D25' (Bullseye, 50) oder '0' (daneben)
 export const RING = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 export const CRICKET = [20, 19, 18, 17, 16, 15, 25];
 export const parse = d => d === '0' ? { v: 0, m: 0, p: 0 } : { v: +d.slice(1), m: 'SDT'.indexOf(d[0]) + 1, p: +d.slice(1) * ('SDT'.indexOf(d[0]) + 1) };
-export const label = d => d === '0' ? 'Daneben' : d === 'D25' ? 'Bull' : d === 'S25' ? '25' : d[0] === 'S' ? d.slice(1) : d;
+export const label = d => d === '0' ? 'Daneben' : d === 'D25' ? '50' : d === 'S25' ? '25' : d[0] === 'S' ? d.slice(1) : d;
 
 export function replay(cfg, log) {
   const x01 = cfg.game === 'x01', n = cfg.players.length;
