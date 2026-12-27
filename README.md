@@ -4,7 +4,7 @@ Dart-Zähler, der zuhört. Darts ansagen („Triple 20“, „Doppel 8“, „da
 
 - Statische Seite ohne Build, gedacht für GitHub Pages (Branch `main`, Ordner `/`).
 - Die Spracherkennung läuft im Browser auf dem Gerät. Es wird kein Ton übertragen.
-- Spiele bleiben im Speicher des Browsers.
+- Spiele bleiben im Speicher des Browsers. Wer einem Gruppenlink folgt und beitritt, teilt sie über Firestore mit der Gruppe (`gruppe.js`, Zugriffsregeln in `firestore.rules`).
 
 ## Verwendete Teile
 - [Vosk](https://alphacephei.com/vosk/) mit dem Modell `vosk-model-small-de-0.15` und [@lichess-org/vosk-browser](https://github.com/lichess-org/vosk-browser), Apache-2.0 (`vendor/LICENSE-Apache-2.0.txt`)
