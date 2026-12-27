@@ -7,20 +7,20 @@ export const label = d => d === '0' ? 'Daneben' : d === 'D25' ? '50' : d === 'S2
 
 export function replay(cfg, log) {
   const x01 = cfg.game === 'x01', n = cfg.players.length;
-  const P = cfg.players.map(name => ({ name, left: cfg.start, open: cfg.in !== 'double', marks: {}, score: 0, legs: 0, sets: 0, legsAll: 0, darts: 0, points: 0, hits: 0, best: 0, bestOut: 0, tries: 0, outs: 0, c60: 0, c100: 0, c140: 0, c180: 0, last: null }));
+  const P = cfg.players.map(name => ({ name, left: cfg.start, open: cfg.in !== 'double', marks: {}, score: 0, legs: 0, sets: 0, legsAll: 0, darts: 0, points: 0, hits: 0, best: 0, bestOut: 0, tries: 0, outs: 0, c60: 0, c100: 0, c140: 0, c180: 0, f9d: 0, f9p: 0, legV: 0, legD: 0, fast: 0, on: {}, last: null }));
   const s = { P, turn: 0, from: 0, cur: [], sum: 0, winner: null, leg: 0, set: 0, legNo: 1, visit: null, visits: 0 };
   let before = 0, wasOpen = true;
   const begin = (p, i) => { s.turn = p; s.from = i; s.cur = []; s.sum = 0; before = P[p].left; wasOpen = P[p].open; };
   const end = (i, bust, won) => {
     const p = P[s.turn], sum = bust ? 0 : s.sum;
-    if (x01) { p.points += sum; p.best = Math.max(p.best, sum); if (sum === 180) p.c180++; else if (sum >= 140) p.c140++; else if (sum >= 100) p.c100++; else if (sum >= 60) p.c60++; }
+    if (x01) { if (p.legV++ < 3) { p.f9p += sum; p.f9d += s.cur.length; } p.legD += s.cur.length; p.points += sum; p.best = Math.max(p.best, sum); if (sum === 180) p.c180++; else if (sum >= 140) p.c140++; else if (sum >= 100) p.c100++; else if (sum >= 60) p.c60++; }
     p.last = { sum, bust, darts: s.cur }; s.visits++;
     s.visit = { p: s.turn, sum, bust, won, darts: s.cur, from: s.from };
     if (!won) return begin((s.turn + 1) % n, i + 1);
-    if (x01) { p.outs++; p.bestOut = Math.max(p.bestOut, before); }
+    if (x01) { p.outs++; p.bestOut = Math.max(p.bestOut, before); p.fast = p.fast ? Math.min(p.fast, p.legD) : p.legD; const d = s.cur.at(-1); p.on[d] = (p.on[d] || 0) + 1; }
     p.legs++; p.legsAll++; s.leg++; s.legNo++;
     if (p.legs >= cfg.legs) { p.sets++; s.visit.set = true; if (p.sets >= cfg.sets) { s.winner = s.turn; s.from = i + 1; s.cur = []; s.sum = 0; return; } s.set++; s.leg = 0; P.forEach(q => { q.legs = 0; }); }
-    P.forEach(q => { q.left = cfg.start; q.open = cfg.in !== 'double'; q.marks = {}; q.score = 0; });
+    P.forEach(q => { q.left = cfg.start; q.open = cfg.in !== 'double'; q.marks = {}; q.score = 0; q.legV = q.legD = 0; });
     begin((s.set + s.leg) % n, i + 1);
   };
   begin(0, 0);

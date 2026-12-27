@@ -103,9 +103,11 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{padding:9px 8px;text-align:right;border-top:1px solid #1a101226;white-space:nowrap}
 th:first-child{text-align:left;font-weight:600;position:sticky;left:0;background:var(--card)}thead th{border:0;font-weight:700}td{font-weight:700}
 td.top{color:light-dark(#CE1126,#A10A1B)}
-.person{display:grid;gap:8px;padding:14px 0;border-top:1px solid #1a101226}.person:first-of-type{border:0;padding-top:4px}
-.person header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.person .num{font-size:34px}
-.bar{height:12px;border-radius:6px;background:var(--pale);overflow:hidden}.bar i{display:block;height:100%;background:#CE1126}
+.card button.person{display:grid;gap:8px;width:100%;padding:14px 0;border-radius:0;border-top:1px solid #1a101226;background:none;text-align:left;font-weight:500}.person .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:18px}.person .top b{overflow-wrap:anywhere}.person .num{font-size:34px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:16px 14px;margin:0}.tiles dt{font-size:14px;font-weight:600;color:var(--mute)}.tiles dd{margin:2px 0 0;font:700 30px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums}.tiles small{font:600 15px Barlow,sans-serif;color:var(--mute)}
+.curve{display:block;width:100%;max-width:640px;margin:10px 0 4px;touch-action:pan-y}.curve text{font:600 11px Barlow,sans-serif;fill:var(--mute)}.curve .grid{stroke:#1a10121f;fill:none}.curve .line{fill:none;stroke:#CE1126;stroke-width:2;stroke-linejoin:round}.curve circle{fill:#CE1126;stroke:var(--card);stroke-width:2}.curve circle.on{fill:var(--ink);r:6.5px}
+.pills{display:flex;flex-wrap:wrap;gap:6px 20px;margin:10px 0 0}.pills b{font-size:20px}
+.bar{height:12px;border-radius:6px;background:var(--pale);overflow:hidden}.bar{display:block}.bar i{display:block;height:100%;background:#CE1126}
 .facts{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--mute);font-size:15px;font-weight:600}.facts b{color:var(--ink)}
 .games{list-style:none;margin:0;padding:0}.games li{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #1a101226}.games li:first-child{border:0}.games small{display:block;color:var(--mute);font-size:14px}
 dialog{border:0;border-radius:18px;background:var(--card);color:var(--ink);width:min(420px,calc(100% - 32px));padding:18px}dialog::backdrop{background:#1a1012b3}
@@ -114,3 +116,4 @@ dialog .list{display:grid;gap:8px;margin-top:14px}dialog button{background:var(-
 @media(prefers-reduced-motion:reduce){#call.go{animation-timing-function:steps(1)}}
 
 @media(min-width:761px) and (max-height:620px){.play{min-height:340px;gap:6px 20px;padding-top:8px;padding-bottom:8px}.p{padding:5px 12px 4px}.p .num{font-size:44px}.p small{display:none}.slot{min-height:46px}.slot.hint{font-size:32px}.foot button{min-height:42px}.keys{gap:4px}}
+.scroll h2,h2+.note{margin-bottom:8px}h2+.note{margin-top:6px}.scroll h2{line-height:1.2}

@@ -1,8 +1,9 @@
 import { RING, CRICKET, parse, label, replay, average, mpr, checkout } from './engine.js';
+import { key, clean, played, people, pack, unpack } from './stats.js';
 import { understand, spoken, route, stream } from './voice.js';
 const $ = i => document.getElementById(i), app = $('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('dart.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dart.' + k, JSON.stringify(v)); } catch { /* ohne Speicher geht es auch */ } } };
+const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('dart.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dart.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 let cfg = { game: 'x01', start: 501, out: 'double', in: 'single', legs: 2, sets: 1, players: ['Spieler 1', 'Spieler 2'], ...mem.get('cfg', {}) };
@@ -19,7 +20,10 @@ async function flush() {
   catch { status = 'fail'; setTimeout(flush, 20000); }
   busy = false; if (view === 'stats') draw();
 }
-function store(id, g) { pend[id] = g; mem.set('pend', pend); flush(); }
+let full = false;
+function store(id, g) { pend[id] = g; full = !mem.set('pend', pend); flush(); if (document.documentElement.dataset.own !== undefined) navigator.storage?.persist?.().catch(() => {}); }
+/** Angefangenes Spiel ablegen: Würfe zählen in der Statistik, Sieg oder Niederlage nicht */
+function park() { if (game?.log.length >= 3) store('g' + game.at.toString(36) + Math.random().toString(36).slice(2, 6), { cfg: game.cfg, log: game.log, at: game.at, end: Date.now(), cut: true }); game = null; keep(); }
 (async () => {
   const t = setTimeout(() => { if (status === 'wait') { status = 'local'; if (view === 'stats') draw(); } }, 10000);
   try {
@@ -30,7 +34,7 @@ function store(id, g) { pend[id] = g; mem.set('pend', pend); flush(); }
     flush();
   } catch { clearTimeout(t); status = 'local'; if (view === 'stats') draw(); }
 })();
-const soft = () => { if (!app.contains(document.activeElement) || view === 'stats') draw(); };
+const soft = () => { if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && app.contains(document.activeElement)) return; if (!app.contains(document.activeElement) || view === 'stats') draw(); };
 
 /* ---------- Scheibe: Doppel- und Triple-Ring sind breiter als in echt, damit man sie trifft ---------- */
 const R = { bull: 15, ring: 32, t0: 84, t1: 110, d0: 134, d1: 162 };
@@ -52,8 +56,10 @@ const dart = ([x, y], old) => `<g class="dart${old ? ' old' : ''}" transform="tr
 const seg = (id, name, list, val) => `<fieldset><legend>${name}</legend><div class="seg">${list.map(([v, t]) => `<label><input type="radio" name="${id}" id="${id}-${v}" value="${v}"${String(val) === String(v) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
 const step = (id, name, v) => `<div><span class="t" style="display:block;font-weight:700;margin-bottom:7px">${name}</span><div class="step"><button type="button" id="${id}-m" data-step="${id},-1" aria-label="${name}: weniger"${v < 2 ? ' disabled' : ''}>−</button><span class="num" aria-live="polite">${v}</span><button type="button" id="${id}-p" data-step="${id},1" aria-label="${name}: mehr"${v > 10 ? ' disabled' : ''}>+</button></div></div>`;
 const rules = c => c.game === 'cricket' ? 'Cricket' : `${c.start}, ${{ double: 'Double Out', master: 'Master Out', single: 'Single Out' }[c.out]}${c.in === 'double' ? ', Double In' : ''}`;
+/** Bekannte Spieler, zuletzt aktive zuerst. „Spieler 1“ und so weiter sind Platzhalter. */
+const roster = () => people(played(games())).filter(a => !/^spieler \d+$/.test(a.key)).sort((a, b) => b.last - a.last);
 function start() {
-  const x = cfg.game === 'x01', known = [...new Set(games().flatMap(g => g.cfg.players))].filter(n => !cfg.players.includes(n)).slice(0, 8);
+  const x = cfg.game === 'x01', known = roster().filter(a => !cfg.players.some(p => key(p) === a.key)).slice(0, 10).map(a => a.name);
   const n = cfg.players.length;
   app.innerHTML = `<div class="start"><div class="poster">${board()}<h1>Dart-Zähler</h1></div>
   ${game ? `<div class="banner"><p>Ein Spiel läuft noch: ${rules(game.cfg)} mit ${esc(game.cfg.players.join(', '))}</p><button type="button" class="card go" data-do="resume" style="background:#fff;color:#1A1012">Weiterspielen</button></div>` : ''}
@@ -67,10 +73,12 @@ function start() {
   <div class="under"><button type="button" data-do="stats">Statistik und letzte Spiele</button></div></div>`;
 }
 app.addEventListener('submit', e => {
-  e.preventDefault(); cfg.players = cfg.players.map((p, i) => p.trim() || 'Spieler ' + (i + 1));
+  e.preventDefault(); const seen = new Set(), old = new Map(people(played(games())).map(a => [a.key, a.name]));
+  // gleiche Schreibweise wie bisher, und kein Name doppelt im selben Spiel
+  cfg.players = cfg.players.map((p, i) => { let n = clean(p) || 'Spieler ' + (i + 1); n = old.get(key(n)) || n; const base = n.slice(0, 15); for (let k = 2; seen.has(key(n)); k++) n = base + ' ' + k; seen.add(key(n)); return n; });
   begin({ ...cfg, players: [...cfg.players] });
 });
-function begin(c) { game = { cfg: c, log: [], at: Date.now() }; spots = []; pick = null; keep(); go('play'); }
+function begin(c) { park(); game = { cfg: c, log: [], at: Date.now() }; spots = []; pick = null; keep(); go('play'); }
 app.addEventListener('input', e => { if (e.target.dataset.name) { cfg.players[+e.target.dataset.name] = e.target.value; mem.set('cfg', cfg); } });
 app.addEventListener('change', e => { const t = e.target; if (t.type !== 'radio') return; cfg[t.name] = t.name === 'start' ? +t.value : t.value; mem.set('cfg', cfg); if (t.name === 'game') redraw(t.id); });
 const redraw = id => { const y = scrollY; draw(); scrollTo(0, y); $(id)?.focus({ preventScroll: true }); };
@@ -281,18 +289,44 @@ function end() {
   <div class="row"><button type="button" class="go" data-do="again">Revanche</button><button type="button" data-do="home">Neues Spiel</button></div><div class="row"><button type="button" class="link" data-do="unend">Letzten Dart zurücknehmen</button><button type="button" class="link" data-do="stats">Statistik</button></div></div>`;
 }
 const day = t => new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
-let open = null;
-function stats() {
-  const all = games().map(g => ({ g, s: replay(g.cfg, g.log) })).filter(x => x.s.winner !== null), by = new Map();
-  for (const { g, s } of all) s.P.forEach((p, i) => { const a = by.get(p.name) || { name: p.name, n: 0, duel: 0, w: 0, darts: 0, points: 0, best: 0, out: 0, c180: 0, tries: 0, outs: 0 }; a.n++; if (s.P.length > 1) { a.duel++; if (i === s.winner) a.w++; } if (g.cfg.game === 'x01') { a.darts += p.darts; a.points += p.points; a.best = Math.max(a.best, p.best); a.out = Math.max(a.out, p.bestOut); a.c180 += p.c180; if (g.cfg.out === 'double') { a.tries += p.tries; a.outs += p.outs; } } by.set(p.name, a); });
-  const list = [...by.values()].sort((a, b) => average(b) - average(a)), top = Math.max(1, ...list.map(average));
-  const where = { cloud: 'Gespeichert in deinem Konto, auf allen Geräten.', local: 'Nur auf diesem Gerät gespeichert.', fail: 'Konto gerade nicht erreichbar. Neue Spiele bleiben auf diesem Gerät und werden nachgetragen.', wait: 'Spiele werden geladen …' }[status];
-  app.innerHTML = `<div class="page"><div class="row" style="align-items:center"><h1>Statistik</h1><button type="button" data-do="home" style="flex:none">Zurück</button></div><p class="note">${where}</p>
-  ${all.length ? `<section class="card"><h2>Schnitt pro Aufnahme</h2>${list.map(a => `<div class="person"><header><b>${esc(a.name)}</b><span class="num">${a.darts ? de(average(a)) : '–'}</span></header><div class="bar"><i style="width:${average(a) / top * 100}%"></i></div><div class="facts"><span><b>${a.n}</b> ${a.n === 1 ? 'Spiel' : 'Spiele'}</span>${a.duel ? `<span><b>${a.w}</b> gewonnen</span>` : ''}<span>Höchste <b>${a.best || '–'}</b></span><span>Checkout <b>${a.out || '–'}</b></span><span>180er <b>${a.c180}</b></span>${a.tries ? `<span>Doppel <b>${Math.round(a.outs / a.tries * 100)} %</b></span>` : ''}</div></div>`).join('')}</section>
-  <section class="card"><h2>Letzte Spiele</h2><ul class="games">${all.slice(0, 50).map(({ g, s }) => `<li><div><b>${esc(s.P[s.winner].name)}</b>${s.P.length > 1 ? ` gegen ${esc(s.P.filter((_, i) => i !== s.winner).map(p => p.name).join(', '))}` : ', Training'}<small>${rules(g.cfg)} · ${day(g.end || g.at)}</small></div><button type="button" data-open="${esc(g.id)}" aria-expanded="${open === g.id}">${open === g.id ? 'Zu' : 'Details'}</button></li>${open === g.id ? `<li style="grid-template-columns:minmax(0,1fr)">${sheet(g, s).replace('card scroll', 'scroll')}<button type="button" data-kill="${esc(g.id)}">${sure === g.id ? 'Wirklich löschen?' : 'Spiel löschen'}</button></li>` : ''}`).join('')}</ul></section>` : `<section class="card"><h2>${status === 'wait' ? 'Einen Moment' : 'Noch kein Spiel beendet'}</h2>${status === 'wait' ? '' : '<p style="margin:8px 0 14px">Nach dem ersten Sieg stehen hier Schnitt, höchste Aufnahme, bester Checkout und Doppelquote für jeden Spieler.</p><button type="button" class="go" data-do="home" style="width:100%">Spiel starten</button>'}</section>`}</div>`;
+let open = null, who = null, msg = '';
+const pct = (a, b) => b ? Math.round(a / b * 100) + ' %' : '–';
+const rows = list => `<ul class="games">${list.slice(0, 50).map(({ g, s }) => { const names = s.P.map(p => p.name), w = s.winner; return `<li><div><b>${w === null ? 'Abgebrochen' : esc(names[w])}</b>${w === null ? ': ' + esc(names.join(', ')) : names.length > 1 ? ` gegen ${esc(names.filter((_, i) => i !== w).join(', '))}` : ', Training'}<small>${rules(g.cfg)} · ${day(g.end || g.at)}</small></div><button type="button" data-open="${esc(g.id)}" aria-expanded="${open === g.id}">${open === g.id ? 'Zu' : 'Details'}</button></li>${open === g.id ? `<li style="grid-template-columns:minmax(0,1fr)">${sheet(g, s).replace('card scroll', 'scroll')}<button type="button" data-kill="${esc(g.id)}">${sure === g.id ? 'Wirklich löschen?' : 'Spiel löschen'}</button></li>` : ''}`; }).join('')}</ul>`;
+/** Schnitt je Spiel als Linie, ältestes links */
+function curve(run) {
+  const r = run.slice(0, 20).reverse(), v = r.map(x => x.avg), lo = Math.max(0, Math.floor((Math.min(...v) - 4) / 10) * 10), hi = Math.max(lo + 10, Math.ceil((Math.max(...v) + 2) / 10) * 10), X = i => 34 + i * 272 / (r.length - 1), Y = a => 122 - (a - lo) / (hi - lo) * 104, mid = (lo + hi) / 2;
+  return `<svg class="curve" viewBox="0 0 320 132" role="img" aria-label="Schnitt der letzten ${r.length} Spiele, zuletzt ${de(v.at(-1))}" data-run="${esc(JSON.stringify(r.map(x => [day(x.at), de(x.avg), x.over ? x.won ? 'gewonnen' : 'verloren' : 'abgebrochen'])))}">${[lo, mid, hi].map(t => `<path class="grid" d="M34 ${Y(t)}H306"/><text x="28" y="${Y(t) + 4}" text-anchor="end">${t}</text>`).join('')}<path class="line" d="M${v.map((a, i) => F(X(i)) + ' ' + F(Y(a))).join('L')}"/>${v.map((a, i) => `<circle cx="${F(X(i))}" cy="${F(Y(a))}" r="4.5"/>`).join('')}</svg><p class="note" id="read">Letztes Spiel: ${de(v.at(-1))}. Tipp auf einen Punkt für Details.</p>`;
 }
+function person(a, all) {
+  const mine = all.filter(({ s }) => s.P.some(p => key(p.name) === a.key)), doubles = Object.entries(a.on).sort((x, y) => y[1] - x[1]).slice(0, 3), vs = [...a.vs.values()].sort((x, y) => y.n - x.n), fast = Object.entries(a.fast).sort((x, y) => y[0] - x[0]);
+  const t = (n, v) => `<div><dt>${n}</dt><dd>${v}</dd></div>`, x = a.darts > 0;
+  return `<div class="page"><div class="row" style="align-items:center"><h1 style="overflow-wrap:anywhere">${esc(a.name)}</h1><button type="button" data-do="everyone" style="flex:none">Alle Spieler</button></div>
+  <section class="card"><dl class="tiles">${t('Spiele', a.n)}${a.duel ? t('Gewonnen', `${a.w} <small>${pct(a.w, a.duel)}</small>`) : ''}${a.legsAll ? t('Legs gewonnen', `${a.legs} <small>${pct(a.legs, a.legsAll)}</small>`) : ''}${x ? t('Schnitt', de(average(a))) + t('Erste 9 Darts', a.f9d ? de(a.f9p / a.f9d * 3) : '–') + t('Doppelquote', pct(a.outs, a.tries)) + t('Höchste Aufnahme', a.best || '–') + t('Bester Checkout', a.out || '–') + t('180er', a.c180) + t('140 bis 179', a.c140) + t('100 bis 139', a.c100) + t('60 bis 99', a.c60) : ''}${fast.map(([s, d]) => t(`Schnellstes ${s}`, `${d} <small>Darts</small>`)).join('')}${a.cd ? t('Cricket, Treffer je Aufnahme', de(a.ch / a.cd * 3, 2)) : ''}${a.cut ? t('Abgebrochen', a.cut) : ''}</dl></section>
+  ${a.run.length > 1 ? `<section class="card"><h2>Schnitt je Spiel</h2>${curve(a.run)}</section>` : ''}
+  ${doubles.length ? `<section class="card"><h2>Macht am liebsten aus mit</h2><p class="pills">${doubles.map(([d, n]) => `<span><b>${d === 'D25' ? 'Bullseye' : label(d)}</b> ${n}-mal</span>`).join('')}</p></section>` : ''}
+  ${vs.length ? `<section class="card scroll"><h2>Gegen andere</h2><table><thead><tr><th></th><th scope="col">Spiele</th><th scope="col">Siege</th><th scope="col">Niederlagen</th></tr></thead><tbody>${vs.map(v => `<tr><th scope="row">${esc(v.name)}</th><td>${v.n}</td><td>${v.w}</td><td>${v.n - v.w}</td></tr>`).join('')}</tbody></table></section>` : ''}
+  <section class="card"><h2>Spiele</h2>${rows(mine)}</section>
+  <section class="card"><h2>Name ändern</h2><p class="note" style="margin:6px 0 10px">Gilt für alle bisherigen Spiele. Gibst du einen Namen ein, den es schon gibt, werden beide zusammengelegt.</p><div class="say"><input type="text" id="newname" maxlength="18" autocomplete="off" value="${esc(a.name)}" aria-label="Neuer Name"><button type="button" data-do="rename">${sure === 'merge' ? 'Zusammenlegen?' : 'Ändern'}</button></div><p class="note" role="status">${esc(msg)}</p></section></div>`;
+}
+function stats() {
+  const all = played(games()), list = people(all).sort((a, b) => average(b) - average(a) || b.n - a.n), top = Math.max(1, ...list.map(average)), own = document.documentElement.dataset.own !== undefined;
+  const me = who && list.find(a => a.key === who); if (me) { app.innerHTML = person(me, all); return; } who = null;
+  const where = full ? 'Der Speicher des Browsers ist voll. Sichere deine Spiele und lösche alte.' : { cloud: 'Gespeichert in deinem Konto, auf allen Geräten.', local: 'Nur auf diesem Gerät gespeichert.', fail: 'Konto gerade nicht erreichbar. Neue Spiele bleiben auf diesem Gerät und werden nachgetragen.', wait: 'Spiele werden geladen …' }[status];
+  app.innerHTML = `<div class="page"><div class="row" style="align-items:center"><h1>Statistik</h1><button type="button" data-do="home" style="flex:none">Zurück</button></div><p class="note">${where}</p>
+  ${all.length ? `<section class="card"><h2>Spieler</h2><p class="note">Schnitt pro Aufnahme. Tipp auf einen Namen für das ganze Profil.</p>${list.map(a => `<button type="button" class="person" data-who="${esc(a.key)}"><span class="top"><b>${esc(a.name)}</b><span class="num">${a.darts ? de(average(a)) : '–'}</span></span><span class="bar"><i style="width:${average(a) / top * 100}%"></i></span><span class="facts"><span><b>${a.n}</b> ${a.n === 1 ? 'Spiel' : 'Spiele'}</span>${a.duel ? `<span><b>${a.w}</b> gewonnen</span>` : ''}${a.darts ? `<span>Höchste <b>${a.best || '–'}</b></span><span>Checkout <b>${a.out || '–'}</b></span><span>180er <b>${a.c180}</b></span>` : ''}${a.tries ? `<span>Doppel <b>${pct(a.outs, a.tries)}</b></span>` : ''}</span></button>`).join('')}</section>
+  <section class="card"><h2>Letzte Spiele</h2>${rows(all)}</section>` : `<section class="card"><h2>${status === 'wait' ? 'Einen Moment' : 'Noch kein Spiel gespeichert'}</h2>${status === 'wait' ? '' : '<p style="margin:8px 0 14px">Nach dem ersten Spiel bekommt jeder Spieler hier sein Profil: Schnitt, Siege, höchste Aufnahme, bester Checkout und mehr.</p><button type="button" class="go" data-do="home" style="width:100%">Spiel starten</button>'}</section>`}
+  <section class="card" id="save"><h2>Sicherung</h2><p class="note" style="margin:6px 0 10px">${own ? 'Die Spiele liegen nur in diesem Browser. Mit einer Sicherung bringst du sie auf ein anderes Handy oder holst sie zurück.' : 'Kopier deine Spiele und füg sie auf der Webseite unter Statistik, Sicherung ein.'}</p><div class="row">${all.length ? `<button type="button" data-do="backup">${own ? 'Datei sichern' : 'Spiele kopieren'}</button>` : ''}${own ? '<button type="button" data-do="pickfile">Datei einlesen</button><input type="file" id="file" accept=".json,application/json,text/plain" hidden>' : ''}</div><div class="say" style="margin-top:8px"><input type="text" id="paste" autocomplete="off" placeholder="Kopierte Spiele hier einfügen" aria-label="Kopierte Spiele"><button type="button" data-do="paste">Einlesen</button></div><p class="note" id="saved" role="status">${esc(msg)}</p></section></div>`;
+}
+function restore(text) {
+  const r = unpack(text, new Set(games().map(g => g.id))); if (!r) msg = 'Das ist keine Sicherung aus dem Dart-Zähler.';
+  else { for (const [id, g] of r.neu) pend[id] = g; full = !mem.set('pend', pend); flush(); msg = full ? 'Der Speicher des Browsers ist voll, nicht alles wurde gesichert.' : `${r.neu.length} ${r.neu.length === 1 ? 'Spiel' : 'Spiele'} eingelesen${r.schon ? `, ${r.schon} waren schon da` : ''}${r.kaputt ? `, ${r.kaputt} unlesbar` : ''}.`; }
+  draw(); $('save')?.scrollIntoView({ block: 'nearest' });
+}
+app.addEventListener('change', async e => { if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; restore(f.size < 2e7 ? await f.text() : ''); } });
+app.addEventListener('click', e => { const c = e.target.closest?.('.curve'); if (c) touch(c, e); }); app.addEventListener('pointermove', e => { const c = e.target.closest?.('.curve'); if (c) touch(c, e); });
+function touch(c, e) { const r = JSON.parse(c.dataset.run), b = c.getBoundingClientRect(), i = Math.max(0, Math.min(r.length - 1, Math.round(((e.clientX - b.left) / b.width * 320 - 34) / 272 * (r.length - 1)))); c.querySelectorAll('circle').forEach((o, k) => o.classList.toggle('on', k === i)); $('read').textContent = `${r[i][0]}: Schnitt ${r[i][1]}, ${r[i][2]}`; }
 function menu() {
-  const m = $('menu'); m.innerHTML = `<h2>Menü</h2><div class="list">${'speechSynthesis' in window || tts ? `<button type="button" data-do="voice" aria-pressed="${voice}">Punkte und Finish ansagen: ${voice ? 'an' : 'aus'}</button>` : ''}${logbook.length ? `<details><summary>Zuletzt gehört</summary><p id="logs">${logbook.slice(0, 12).map(esc).join('<br>')}</p><button type="button" data-do="copylog">Kopieren</button></details>` : ''}<button type="button" data-do="home">Zur Startseite (Spiel bleibt offen)</button><button type="button" class="warn" data-do="quit">${sure === 'quit' ? 'Wirklich verwerfen?' : 'Spiel verwerfen'}</button><button type="button" data-do="close">Weiterspielen</button></div>`;
+  const m = $('menu'); m.innerHTML = `<h2>Menü</h2><div class="list">${'speechSynthesis' in window || tts ? `<button type="button" data-do="voice" aria-pressed="${voice}">Punkte und Finish ansagen: ${voice ? 'an' : 'aus'}</button>` : ''}${logbook.length ? `<details><summary>Zuletzt gehört</summary><p id="logs">${logbook.slice(0, 12).map(esc).join('<br>')}</p><button type="button" data-do="copylog">Kopieren</button></details>` : ''}<button type="button" data-do="home">Zur Startseite (Spiel bleibt offen)</button>${game?.log.length >= 3 ? '<button type="button" data-do="stopgame">Spiel abbrechen, Würfe zählen</button>' : ''}<button type="button" class="warn" data-do="quit">${sure === 'quit' ? 'Wirklich verwerfen?' : 'Spiel verwerfen, nichts zählen'}</button><button type="button" data-do="close">Weiterspielen</button></div>`;
   if (!m.open) m.showModal();
 }
 
@@ -300,7 +334,21 @@ function menu() {
 const draw = () => ({ start, play, end, stats })[view]();
 function go(v) { view = v; sure = null; if ($('menu').open) $('menu').close(); $('call').classList.remove('go'); if (v !== 'play' && v !== 'end') stopMic(); draw(); scrollTo(0, 0); }
 const acts = {
-  resume: () => go('play'), stats: () => go('stats'), home: () => go('start'), menu: () => { sure = null; menu(); }, close: () => $('menu').close(), undo() { batch = 0; undo(); }, mic, say: said, copylog() { navigator.clipboard.writeText(logbook.join('\n')).then(() => { $('menu').querySelector('[data-do=copylog]').textContent = 'Kopiert'; }, () => {}); }, copy() { navigator.clipboard.writeText('https://claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE').then(() => show('Link kopiert. In Safari einfügen.'), () => show('claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE')); },
+  resume: () => go('play'), stats: () => { who = null; msg = ''; go('stats'); }, everyone() { who = open = null; msg = ''; go('stats'); }, stopgame() { park(); go('start'); }, pickfile: () => $('file').click(), paste: () => restore($('paste').value), async backup() {
+    const text = pack(games()), own = document.documentElement.dataset.own !== undefined, tell = t => { msg = t; const e = $('saved'); if (e) e.textContent = t; };
+    if (!own) return navigator.clipboard.writeText(text).then(() => tell('Kopiert. Jetzt auf der Webseite einfügen.'), () => tell('Kopieren ging hier nicht.'));
+    const name = `dart-sicherung-${new Date().toISOString().slice(0, 10)}.json`, file = new File([text], name, { type: 'application/json' });
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); tell('Sicherung weitergegeben.'); } catch (e) { if (e.name !== 'AbortError') tell('Teilen ging hier nicht.'); } return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); tell('Datei gesichert.');
+  },
+  rename() {
+    const n = clean($('newname').value), k = key(n), all = games().filter(g => g.cfg.players.some(p => key(p) === who)); if (!n) { msg = 'Bitte einen Namen eingeben.'; return redraw('newname'); }
+    if (k !== who && all.some(g => g.cfg.players.some(p => key(p) === k))) { msg = `${n} hat schon gegen diesen Spieler gespielt. Zusammenlegen geht deshalb nicht.`; sure = null; return redraw('newname'); }
+    if (k !== who && games().some(g => g.cfg.players.some(p => key(p) === k)) && sure !== 'merge') { sure = 'merge'; msg = `${n} gibt es schon. Noch einmal tippen legt beide zusammen.`; const v = n; redraw('newname'); $('newname').value = v; return; }
+    const swap = c => ({ ...c, players: c.players.map(p => key(p) === who ? n : p) });
+    for (const { id, ...g } of all) pend[id] = { ...g, cfg: swap(g.cfg) }; if (k !== who) for (const { id, ...g } of games().filter(g => g.cfg.players.some(p => key(p) === k && p !== n))) pend[id] = { ...g, cfg: { ...g.cfg, players: g.cfg.players.map(p => key(p) === k ? n : p) } };
+    full = !mem.set('pend', pend); flush(); cfg = swap(cfg); if (game) game.cfg = swap(game.cfg); keep(); who = k; sure = null; msg = 'Geändert.'; draw();
+  }, home: () => go('start'), menu: () => { sure = null; menu(); }, close: () => $('menu').close(), undo() { batch = 0; undo(); }, mic, say: said, copylog() { navigator.clipboard.writeText(logbook.join('\n')).then(() => { $('menu').querySelector('[data-do=copylog]').textContent = 'Kopiert'; }, () => {}); }, copy() { navigator.clipboard.writeText('https://claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE').then(() => show('Link kopiert. In Safari einfügen.'), () => show('claude.ai/artifact/5dyGk18sWZB9hcf4biuPLE')); },
   mode() { mode = mode === 'board' ? 'keys' : 'board'; mem.set('mode', mode); input(); paint(); },
   voice() { voice = !voice; mem.set('voice', voice); menu(); if (voice) speak('Ansage an', ['on']); else { caller?.stop(); globalThis.speechSynthesis?.cancel(); tts?.stop().catch(() => {}); } },
   quit() { if (sure !== 'quit') { sure = 'quit'; return menu(); } game = null; keep(); go('start'); },
@@ -310,13 +358,14 @@ const acts = {
 addEventListener('click', e => {
   const b = e.target.closest('button,#board'); if (!b || b.disabled) return; const d = b.dataset;
   if (b.id === 'board') { const m = b.getScreenCTM(), x = (e.clientX - m.e) / m.a, y = (e.clientY - m.f) / m.d; if (Math.hypot(x, y) < 200) { const h = hit(x, y); add(h, [x, y]); } return; }
+  if (d.who) { who = d.who; open = null; msg = ''; return go('stats'); }
   if (d.do) return acts[d.do]();
   if (d.hit) return add(d.hit);
   if (d.num) { const h = mul + d.num; mul = 'S'; document.querySelectorAll('[data-mul]').forEach(k => k.setAttribute('aria-pressed', k.dataset.mul === 'S')); return add(h); }
   if (d.mul) { mul = mul === d.mul ? 'S' : d.mul; document.querySelectorAll('[data-mul]').forEach(k => k.setAttribute('aria-pressed', k.dataset.mul === mul)); return; }
   if (d.pick) { pick = pick === +d.pick ? null : +d.pick; return void paint(); }
   if (d.step) { const [k, v] = d.step.split(','); cfg[k] = Math.min(11, Math.max(1, cfg[k] + +v)); mem.set('cfg', cfg); return redraw(b.id); }
-  if (d.add !== undefined) { let i = 1; while (cfg.players.includes('Spieler ' + i)) i++; cfg.players.push(d.add || 'Spieler ' + i); mem.set('cfg', cfg); redraw('name-' + (cfg.players.length - 1)); return; }
+  if (d.add !== undefined) { let i = 1; while (cfg.players.includes('Spieler ' + i)) i++; cfg.players.push(d.add || 'Spieler ' + i); { const e = cfg.players.findIndex(p => /^Spieler \d+$/.test(p)); if (d.add && e >= 0) { cfg.players.splice(e, 1, cfg.players.pop()); } } mem.set('cfg', cfg); redraw(d.add ? 'add' : 'name-' + (cfg.players.length - 1)); return; }
   if (d.del) { cfg.players.splice(+d.del, 1); mem.set('cfg', cfg); return redraw('add'); }
   if (d.up) { const i = +d.up; cfg.players.splice(i - 1, 0, cfg.players.splice(i, 1)[0]); mem.set('cfg', cfg); return redraw(i > 1 ? 'up-' + (i - 1) : 'name-0'); }
   if (d.open) { open = open === d.open ? null : d.open; sure = null; const y = scrollY; draw(); scrollTo(0, y); return; }
